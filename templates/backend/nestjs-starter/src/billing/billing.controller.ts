@@ -7,7 +7,6 @@ import { OrganizationRoles } from '../organizations/roles.decorator';
 import { User } from '../users/user.entity';
 import { BillingService } from './billing.service';
 import { CreateCheckoutDto } from './dto/create-checkout.dto';
-import { RateLimitGuard } from '../common/rate-limit/rate-limit.guard';
 
 @Controller()
 @UseGuards(JwtAuthGuard, OrganizationRoleGuard)
@@ -24,7 +23,6 @@ export class BillingController {
 }
 
 @Controller('billing')
-@UseGuards(RateLimitGuard)
 export class PublicBillingController {
   constructor(private readonly billing: BillingService) {}
   @Get('plans') @Header('Cache-Control', 'public, max-age=60')

@@ -39,7 +39,8 @@ export const validateEnvironment = (environment: Record<string, string | undefin
   const cookieSameSite = (environment.COOKIE_SAME_SITE ?? 'lax').toLowerCase();
   if (!['lax', 'strict', 'none'].includes(cookieSameSite)) throw new Error('COOKIE_SAME_SITE must be lax, strict or none.');
   if ((isProduction && !cookieSecure) || (cookieSameSite === 'none' && !cookieSecure)) throw new Error('COOKIE_SECURE is required in production and with COOKIE_SAME_SITE=none.');
-  if (isProduction && (!environment.REDIS_URL?.startsWith('rediss://') || !environmentBoolean(environment.RATE_LIMIT_ENABLED))) {
+  const rateLimitEnabled = environmentBoolean(environment.RATE_LIMIT_ENABLED ?? 'true');
+  if (isProduction && (!environment.REDIS_URL?.startsWith('rediss://') || !rateLimitEnabled)) {
     throw new Error('RATE_LIMIT_ENABLED and a TLS REDIS_URL (rediss://) are required in production.');
   }
   if (environmentBoolean(environment.TRUST_PROXY_HEADERS) && !environment.TRUSTED_PROXY_IPS?.trim()) {
@@ -82,7 +83,7 @@ export const validateEnvironment = (environment: Record<string, string | undefin
     AUTH_RATE_LIMIT_REQUESTS: positiveInteger('AUTH_RATE_LIMIT_REQUESTS', environment.AUTH_RATE_LIMIT_REQUESTS, 5),
     AUTH_RATE_LIMIT_WINDOW_SECONDS: positiveInteger('AUTH_RATE_LIMIT_WINDOW_SECONDS', environment.AUTH_RATE_LIMIT_WINDOW_SECONDS, 60),
     RATE_LIMIT_PREFIX: environment.RATE_LIMIT_PREFIX?.trim() || 'rate-limit',
-    RATE_LIMIT_ENABLED: environmentBoolean(environment.RATE_LIMIT_ENABLED),
+    RATE_LIMIT_ENABLED: rateLimitEnabled,
     AUDIT_LOG_ENABLED: environmentBoolean(environment.AUDIT_LOG_ENABLED ?? 'true'),
     CORS_ORIGINS: environment.CORS_ORIGINS ?? 'http://localhost:3000',
     FRONTEND_URL: environment.FRONTEND_URL ?? 'http://localhost:3000',

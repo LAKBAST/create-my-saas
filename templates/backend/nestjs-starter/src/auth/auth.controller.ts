@@ -4,7 +4,6 @@ import { ConfigService } from '@nestjs/config';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { AuthRateLimit } from '../common/rate-limit/auth-rate-limit.decorator';
-import { RateLimitGuard } from '../common/rate-limit/rate-limit.guard';
 import { AppError } from '../common/errors/app.error';
 import { UserPublicDto } from '../users/dto/user-public.dto';
 import { User } from '../users/user.entity';
@@ -21,13 +20,13 @@ class OAuthCallbackQuery { @IsString() @MinLength(1) state!: string; @IsString()
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService, private readonly config: ConfigService) {}
-  @Post('register') @AuthRateLimit('register') @UseGuards(RateLimitGuard)
+  @Post('register') @AuthRateLimit('register')
   register(@Body() body: RegisterDto): Promise<UserPublicDto> { return this.authService.register(body); }
-  @Post('login') @HttpCode(HttpStatus.OK) @AuthRateLimit('login') @UseGuards(RateLimitGuard)
+  @Post('login') @HttpCode(HttpStatus.OK) @AuthRateLimit('login')
   async login(@Body() body: LoginDto, @Req() req: Request, @Res({ passthrough: true }) response: Response): Promise<AuthenticationResult & { access_token: string; token_type: string; expires_in: number }> {
     return this.setBrowserSession(response, await this.authService.login(body, this.metadata(req)));
   }
-  @Post('refresh') @HttpCode(HttpStatus.OK) @UseGuards(RateLimitGuard)
+  @Post('refresh') @HttpCode(HttpStatus.OK)
   async refresh(@Req() req: Request, @Res({ passthrough: true }) response: Response): Promise<AuthenticationResult> {
     this.requireCsrf(req);
     return this.setBrowserSession(response, await this.authService.refresh(this.cookie(req, this.refreshCookieName()), this.metadata(req)));
@@ -39,24 +38,24 @@ export class AuthController {
     response.clearCookie(this.refreshCookieName(), this.cookieOptions(true));
     response.clearCookie(this.csrfCookieName(), this.cookieOptions(false));
   }
-  @Post('password/change') @HttpCode(HttpStatus.NO_CONTENT) @UseGuards(JwtAuthGuard)
+  @Post('password/change') @HttpCode(HttpStatus.NO_CONTENT) @AuthRateLimit('password-change') @UseGuards(JwtAuthGuard)
   async changePassword(@CurrentUser() user: User, @Body() body: ChangePasswordDto): Promise<void> { await this.authService.changePassword(user, body.currentPassword, body.newPassword); }
-  @Post('password/reset/request') @HttpCode(HttpStatus.NO_CONTENT) @AuthRateLimit('password-reset-request') @UseGuards(RateLimitGuard)
+  @Post('password/reset/request') @HttpCode(HttpStatus.NO_CONTENT) @AuthRateLimit('password-reset-request')
   async requestReset(@Body() body: RequestPasswordResetDto): Promise<void> { await this.authService.requestPasswordReset(body.email.toLowerCase()); }
-  @Post('password/reset/confirm') @HttpCode(HttpStatus.NO_CONTENT) @AuthRateLimit('password-reset-confirm') @UseGuards(RateLimitGuard)
+  @Post('password/reset/confirm') @HttpCode(HttpStatus.NO_CONTENT) @AuthRateLimit('password-reset-confirm')
   async reset(@Body() body: ResetPasswordDto): Promise<void> { await this.authService.resetPassword(body.token, body.newPassword); }
-  @Post('email/verify') @HttpCode(HttpStatus.NO_CONTENT) @UseGuards(RateLimitGuard)
+  @Post('email/verify') @HttpCode(HttpStatus.NO_CONTENT)
   async verify(@Body() body: VerifyEmailDto): Promise<void> { await this.authService.verifyEmail(body.token); }
-  @Post('email/resend') @HttpCode(HttpStatus.NO_CONTENT) @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @Post('email/resend') @HttpCode(HttpStatus.NO_CONTENT) @UseGuards(JwtAuthGuard)
   async resend(@CurrentUser() user: User): Promise<void> { await this.authService.resendEmailVerification(user); }
   @Get('oauth/providers') providers(): Array<{ provider: string; configured: boolean }> { return this.authService.oauthProviders(); }
-  @Get('oauth/:provider') startOAuth(@Param('provider') provider: string): Promise<{ authorizationUrl: string }> { return this.authService.oauthStart(provider); }
-  @Get('oauth/:provider/start')
+  @Get('oauth/:provider') @AuthRateLimit('oauth-start') startOAuth(@Param('provider') provider: string): Promise<{ authorizationUrl: string }> { return this.authService.oauthStart(provider); }
+  @Get('oauth/:provider/start') @AuthRateLimit('oauth-start')
   async redirectOAuth(@Param('provider') provider: string, @Res() response: Response): Promise<void> {
     const { authorizationUrl } = await this.authService.oauthStart(provider);
     response.redirect(HttpStatus.TEMPORARY_REDIRECT, authorizationUrl);
   }
-  @Get('oauth/:provider/callback')
+  @Get('oauth/:provider/callback') @AuthRateLimit('oauth-callback')
   async callbackOAuth(@Param('provider') provider: string, @Query() query: OAuthCallbackQuery, @Res({ passthrough: true }) response: Response): Promise<void> {
     const session = await this.authService.oauthCallback(provider, query.state, query.code);
     this.setBrowserSession(response, session);
@@ -92,14 +91,14 @@ export class AuthController {
 @Controller('users')
 export class UsersAuthController {
   constructor(private readonly auth: AuthService) {}
-  @Post('me/password') @HttpCode(204) @UseGuards(JwtAuthGuard)
+  @Post('me/password') @HttpCode(204) @AuthRateLimit('password-change') @UseGuards(JwtAuthGuard)
   async password(@CurrentUser() user: User, @Body() body: ChangePasswordDto): Promise<void> { await this.auth.changePassword(user, body.currentPassword, body.newPassword); }
-  @Post('password-reset/request') @HttpCode(202) @AuthRateLimit('password-reset-request') @UseGuards(RateLimitGuard)
+  @Post('password-reset/request') @HttpCode(202) @AuthRateLimit('password-reset-request')
   async requestReset(@Body() body: RequestPasswordResetDto) { await this.auth.requestPasswordReset(body.email.toLowerCase()); return { accepted: true }; }
-  @Post('password-reset/confirm') @HttpCode(204) @AuthRateLimit('password-reset-confirm') @UseGuards(RateLimitGuard)
+  @Post('password-reset/confirm') @HttpCode(204) @AuthRateLimit('password-reset-confirm')
   async reset(@Body() body: ResetPasswordDto): Promise<void> { await this.auth.resetPassword(body.token, body.newPassword); }
-  @Post('email-verification/request') @HttpCode(202) @UseGuards(JwtAuthGuard, RateLimitGuard)
+  @Post('email-verification/request') @HttpCode(202) @UseGuards(JwtAuthGuard)
   async resend(@CurrentUser() user: User) { await this.auth.resendEmailVerification(user); return { accepted: true }; }
-  @Post('email-verification/confirm') @HttpCode(200) @UseGuards(RateLimitGuard)
+  @Post('email-verification/confirm') @HttpCode(200)
   verify(@Body() body: VerifyEmailDto) { return this.auth.verifyEmail(body.token); }
 }

@@ -10,7 +10,6 @@ import { RefreshSession } from './refresh-session.entity';
 import { AuthToken } from './auth-token.entity';
 import { OAuthState } from './oauth-state.entity';
 import { OAuthAccount } from './oauth-account.entity';
-import { RateLimitGuard } from '../common/rate-limit/rate-limit.guard';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { SecureEmailService } from './secure-email.service';
 
@@ -38,7 +37,7 @@ import { SecureEmailService } from './secure-email.service';
     }),
   ],
   controllers: [AuthController, UsersAuthController],
-  providers: [AuthService, JwtAuthGuard, RateLimitService, RateLimitGuard, SecureEmailService],
+  providers: [AuthService, JwtAuthGuard, RateLimitService, SecureEmailService],
   exports: [JwtModule, JwtAuthGuard, RateLimitService, SecureEmailService],
 })
 export class AuthModule {}
