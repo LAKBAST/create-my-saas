@@ -518,6 +518,11 @@ test(`${backend} + ${frontend}${featureKey ? ` + ${featureKey}` : ''} exercises 
 
   if (frontend === 'astro') {
     await test.step('changing the password from the account form logs out and allows a new login', async () => {
+      const preChangeCookies = await context.cookies();
+      const preChangeRefresh = preChangeCookies.find((cookie) => cookie.name === 'refresh_token');
+      const preChangeCsrf = preChangeCookies.find((cookie) => cookie.name === 'csrf_token');
+      expect(preChangeRefresh && preChangeCsrf).toBeTruthy();
+
       await page.goto('/account/');
       const form = page.locator('[data-change-password]');
       const newPassword = 'browser-new-password-456';
@@ -529,6 +534,16 @@ test(`${backend} + ${frontend}${featureKey ? ` + ${featureKey}` : ''} exercises 
       expect(changed.request().method()).toBe('POST');
       expect(changed.status()).toBe(204);
       await expect(page).toHaveURL(/\/login\/\?passwordChanged=1$/);
+      expect((await context.cookies()).some((cookie) => cookie.name === 'refresh_token')).toBe(false);
+      expect((await context.cookies()).some((cookie) => cookie.name === 'csrf_token')).toBe(false);
+      const revokedRefresh = await fetch(`${apiOrigin}/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          Cookie: `refresh_token=${preChangeRefresh.value}; csrf_token=${preChangeCsrf.value}`,
+          'X-CSRF-Token': preChangeCsrf.value,
+        },
+      });
+      expect(revokedRefresh.status).toBe(401);
       await expect(page.locator('[data-form-status]')).toHaveText('Contraseña actualizada. Inicia sesión con la nueva contraseña.');
       await page.goto(paths.protected);
       await expectPath(page, paths.login);

@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.database import get_db
 from src.modules.auth.dependencies import get_user_repository
+from src.modules.auth.router import clear_session_cookies
 from src.modules.auth.security.tokens import get_current_user
 from src.modules.users import service
 from src.modules.users.model import User
@@ -42,7 +43,9 @@ async def change_password(
     users: UserRepository = Depends(get_user_repository),
 ):
     await service.change_password(payload, current_user, db, users)
-    return Response(status_code=204)
+    response = Response(status_code=204)
+    clear_session_cookies(response)
+    return response
 
 
 @router.post("/me/deactivate", status_code=204)

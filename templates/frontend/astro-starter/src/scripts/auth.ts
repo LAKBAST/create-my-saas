@@ -9,7 +9,7 @@ const csrfCookieName = import.meta.env?.PUBLIC_CSRF_COOKIE_NAME ?? "csrf_token";
 let accessToken: string | null = null;
 
 type BillingExtension = {
-  bindBilling(token: string): Promise<void>;
+  bindBilling(): Promise<void>;
   clearBillingSession(): void;
 };
 
@@ -136,6 +136,16 @@ export async function request<T>(path: string, init: Omit<RequestInit, "body"> &
 // other tabs wait on a Web Lock so each refresh sends the rotated cookie.
 let refreshInFlight: Promise<Session> | null = null;
 let renewalTimer: ReturnType<typeof setTimeout> | undefined;
+let renewalExpiresAt: number | null = null;
+let visibilityListenerRegistered = false;
+
+function clearClientSession() {
+  accessToken = null;
+  clearTimeout(renewalTimer);
+  renewalExpiresAt = null;
+  billing?.clearBillingSession();
+  clearAdminSession();
+}
 
 function restoreSession(): Promise<Session> {
   const refresh = () => request<AuthenticationWire>("/auth/refresh", { method: "POST" });
@@ -153,6 +163,16 @@ function restoreSession(): Promise<Session> {
   return refreshInFlight;
 }
 
+export async function refreshAccessToken(): Promise<string> {
+  try {
+    const session = await restoreSession();
+    return session.accessToken;
+  } catch (error) {
+    clearClientSession();
+    throw error;
+  }
+}
+
 /** Seconds until the access token's `exp` claim, or null when it has none. */
 function accessTokenLifetime(token: string): number | null {
   try {
@@ -161,16 +181,26 @@ function accessTokenLifetime(token: string): number | null {
   } catch { return null; }
 }
 
+function renewIfDue() {
+  if (renewalExpiresAt === null || !accessToken || Date.now() < renewalExpiresAt - 60_000) return;
+  void restoreSession().catch(clearClientSession);
+}
+
 // Renews the access token a minute before it expires so long-open pages keep working.
 function scheduleRenewal(token: string) {
   clearTimeout(renewalTimer);
   const lifetime = accessTokenLifetime(token);
-  if (lifetime === null) return;
-  const expiresAt = Date.now() + lifetime * 1000;
-  const renew = () => { if (Date.now() >= expiresAt - 60_000) void restoreSession().catch(() => { accessToken = null; billing?.clearBillingSession(); clearAdminSession(); }); };
-  renewalTimer = setTimeout(renew, Math.max(expiresAt - 60_000 - Date.now(), 5_000));
+  if (lifetime === null) {
+    renewalExpiresAt = null;
+    return;
+  }
+  renewalExpiresAt = Date.now() + lifetime * 1000;
+  renewalTimer = setTimeout(renewIfDue, Math.max(renewalExpiresAt - 60_000 - Date.now(), 5_000));
   // Timers are throttled in background tabs, so also check when the tab is shown.
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && accessToken === token) renew(); });
+  if (!visibilityListenerRegistered && typeof document !== "undefined") {
+    visibilityListenerRegistered = true;
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") renewIfDue(); });
+  }
 }
 
 export function setStatus(target: Element | null, message: string, error = false) {
@@ -268,7 +298,7 @@ async function bindProtectedPage() {
     await initializeAdmin((path, signal) => request(`${baseUrl ? "/admin" : "/api/admin"}/${path}`, { token: accessToken, signal, cache: "no-store" }));
     if (loadBilling && billingPage) {
       billing = await loadBilling();
-      void billing.bindBilling(session.accessToken);
+      void billing.bindBilling();
     }
   } catch (error) {
     clearAdminSession();
@@ -316,7 +346,7 @@ if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded
   if (next) document.querySelectorAll<HTMLAnchorElement>('a[href="/login/"], a[href="/register/"]').forEach((link) => { link.href += "?next=" + encodeURIComponent(next); });
   if (document.querySelector('[data-auth-form="login"]') && new URLSearchParams(location.search).has("passwordChanged")) setStatus(document.querySelector('[data-auth-form="login"] [data-form-status]'), "Contraseña actualizada. Inicia sesión con la nueva contraseña.");
   document.querySelectorAll<HTMLElement>("[data-mobile-menu-button]").forEach((button) => button.addEventListener("click", toggleMobileMenu));
-  document.querySelectorAll<HTMLButtonElement>("[data-logout]").forEach((button) => button.addEventListener("click", async () => { try { await request("/auth/logout", { method: "POST" }); } finally { accessToken = null; clearAdminSession(); resetAnalyticsUser(); window.location.assign("/login/"); } }));
+  document.querySelectorAll<HTMLButtonElement>("[data-logout]").forEach((button) => button.addEventListener("click", async () => { try { await request("/auth/logout", { method: "POST" }); } finally { clearClientSession(); resetAnalyticsUser(); window.location.assign("/login/"); } }));
   document.querySelectorAll<HTMLButtonElement>("[data-resend-verification]").forEach((button) => button.addEventListener("click", async () => { const status = document.querySelector("[data-account-status]"); button.disabled = true; button.textContent = "Enviando…"; try { if (!accessToken) throw new Error("La sesión ha caducado. Inicia sesión de nuevo."); await request("/auth/email/resend", { method: "POST", token: accessToken }); setStatus(status, "Hemos enviado un nuevo enlace de verificación."); } catch (cause) { setStatus(status, cause instanceof Error ? cause.message : "No se ha podido reenviar el enlace.", true); } finally { button.disabled = false; button.textContent = "Reenviar verificación"; } }));
   document.querySelectorAll<HTMLFormElement>("[data-change-password]").forEach((form) => form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -331,7 +361,7 @@ if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded
     try {
       if (!accessToken) throw new Error("La sesión ha caducado. Inicia sesión de nuevo.");
       await request("/auth/password/change", { method: "POST", token: accessToken, body: { currentPassword, newPassword } });
-      accessToken = null; clearAdminSession(); resetAnalyticsUser();
+      clearClientSession(); resetAnalyticsUser();
       window.location.assign("/login/?passwordChanged=1");
     } catch (cause) {
       setStatus(status, cause instanceof ApiError && cause.code === "INVALID_CREDENTIALS" ? "La contraseña actual no es correcta. Si accedes con Google o GitHub, puedes crear una desde «¿Has olvidado tu contraseña?» en el inicio de sesión." : cause instanceof Error ? cause.message : "No se ha podido cambiar la contraseña.", true);
