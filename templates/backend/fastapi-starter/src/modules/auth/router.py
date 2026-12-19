@@ -259,4 +259,6 @@ async def change_password(
     current_user.password_hash = await hash_password(payload.new_password)
     await users.save(current_user)
     await get_auth_service(db, users).revoke_all(current_user.id)
-    return Response(status_code=204)
+    response = Response(status_code=204)
+    clear_session_cookies(response)
+    return response

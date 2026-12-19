@@ -17,6 +17,19 @@ import { VerifyEmailDto } from './dto/verification.dto';
 
 class OAuthCallbackQuery { @IsString() @MinLength(1) state!: string; @IsString() @MinLength(1) code!: string; }
 
+function cookieOptions(config: ConfigService, httpOnly: boolean): { httpOnly: boolean; secure: boolean; sameSite: 'lax' | 'strict' | 'none'; path: string; maxAge?: number } {
+  const sameSite = config.get<string>('COOKIE_SAME_SITE', 'lax') as 'lax' | 'strict' | 'none';
+  // The refresh credential is intentionally scoped to auth endpoints. The
+  // non-HttpOnly CSRF value must be readable by frontend routes that issue
+  // refresh/logout requests from outside /auth.
+  return { httpOnly, secure: config.get<boolean>('COOKIE_SECURE', false), sameSite, path: httpOnly ? '/auth' : '/', maxAge: config.get<number>('REFRESH_TOKEN_EXPIRE_DAYS', 30) * 86_400_000 };
+}
+
+function clearBrowserSession(response: Response, config: ConfigService): void {
+  response.clearCookie(config.get<string>('REFRESH_COOKIE_NAME', 'refresh_token'), cookieOptions(config, true));
+  response.clearCookie(config.get<string>('CSRF_COOKIE_NAME', 'csrf_token'), cookieOptions(config, false));
+}
+
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService, private readonly config: ConfigService) {}
@@ -35,11 +48,13 @@ export class AuthController {
   async logout(@Req() req: Request, @Res({ passthrough: true }) response: Response): Promise<void> {
     this.requireCsrf(req);
     await this.authService.logout(this.cookie(req, this.refreshCookieName()));
-    response.clearCookie(this.refreshCookieName(), this.cookieOptions(true));
-    response.clearCookie(this.csrfCookieName(), this.cookieOptions(false));
+    clearBrowserSession(response, this.config);
   }
   @Post('password/change') @HttpCode(HttpStatus.NO_CONTENT) @AuthRateLimit('password-change') @UseGuards(JwtAuthGuard)
-  async changePassword(@CurrentUser() user: User, @Body() body: ChangePasswordDto): Promise<void> { await this.authService.changePassword(user, body.currentPassword, body.newPassword); }
+  async changePassword(@CurrentUser() user: User, @Body() body: ChangePasswordDto, @Res({ passthrough: true }) response: Response): Promise<void> {
+    await this.authService.changePassword(user, body.currentPassword, body.newPassword);
+    clearBrowserSession(response, this.config);
+  }
   @Post('password/reset/request') @HttpCode(HttpStatus.NO_CONTENT) @AuthRateLimit('password-reset-request')
   async requestReset(@Body() body: RequestPasswordResetDto): Promise<void> { await this.authService.requestPasswordReset(body.email.toLowerCase()); }
   @Post('password/reset/confirm') @HttpCode(HttpStatus.NO_CONTENT) @AuthRateLimit('password-reset-confirm')
@@ -65,11 +80,7 @@ export class AuthController {
   private refreshCookieName(): string { return this.config.get<string>('REFRESH_COOKIE_NAME', 'refresh_token'); }
   private csrfCookieName(): string { return this.config.get<string>('CSRF_COOKIE_NAME', 'csrf_token'); }
   private cookieOptions(httpOnly: boolean): { httpOnly: boolean; secure: boolean; sameSite: 'lax' | 'strict' | 'none'; path: string; maxAge?: number } {
-    const sameSite = this.config.get<string>('COOKIE_SAME_SITE', 'lax') as 'lax' | 'strict' | 'none';
-    // The refresh credential is intentionally scoped to auth endpoints. The
-    // non-HttpOnly CSRF value must be readable by frontend routes that issue
-    // refresh/logout requests from outside /auth.
-    return { httpOnly, secure: this.config.get<boolean>('COOKIE_SECURE', false), sameSite, path: httpOnly ? '/auth' : '/', maxAge: this.config.get<number>('REFRESH_TOKEN_EXPIRE_DAYS', 30) * 86_400_000 };
+    return cookieOptions(this.config, httpOnly);
   }
   private setBrowserSession(response: Response, session: BrowserAuthenticationResult): AuthenticationResult & { access_token: string; token_type: string; expires_in: number } {
     response.cookie(this.refreshCookieName(), session.refreshToken, this.cookieOptions(true));
@@ -90,9 +101,12 @@ export class AuthController {
 // User-management routes share the authentication services and rate-limit buckets.
 @Controller('users')
 export class UsersAuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly auth: AuthService, private readonly config: ConfigService) {}
   @Post('me/password') @HttpCode(204) @AuthRateLimit('password-change') @UseGuards(JwtAuthGuard)
-  async password(@CurrentUser() user: User, @Body() body: ChangePasswordDto): Promise<void> { await this.auth.changePassword(user, body.currentPassword, body.newPassword); }
+  async password(@CurrentUser() user: User, @Body() body: ChangePasswordDto, @Res({ passthrough: true }) response: Response): Promise<void> {
+    await this.auth.changePassword(user, body.currentPassword, body.newPassword);
+    clearBrowserSession(response, this.config);
+  }
   @Post('password-reset/request') @HttpCode(202) @AuthRateLimit('password-reset-request')
   async requestReset(@Body() body: RequestPasswordResetDto) { await this.auth.requestPasswordReset(body.email.toLowerCase()); return { accepted: true }; }
   @Post('password-reset/confirm') @HttpCode(204) @AuthRateLimit('password-reset-confirm')
