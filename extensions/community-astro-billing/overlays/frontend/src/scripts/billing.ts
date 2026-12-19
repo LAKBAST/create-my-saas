@@ -1,5 +1,5 @@
 import type { Organization, BillingConfiguration, BillingSubscription, BillingRedirect } from "./api-contract";
-import { ApiError, getAccessToken, request, setStatus } from "./auth";
+import { ApiError, getAccessToken, refreshAccessToken, request, setStatus } from "./auth";
 import { bootstrapWorkspace } from "./workspaces";
 import { formatBillingPrice } from "./billing-price";
 
@@ -36,6 +36,18 @@ async function billingRequest<T>(organizationId: string, suffix: "subscription" 
   }
 }
 
+async function withFreshToken<T>(operation: (token: string) => Promise<T>): Promise<T> {
+  const token = getAccessToken() ?? await refreshAccessToken();
+  try {
+    return await operation(token);
+  } catch (cause) {
+    if (!(cause instanceof ApiError) || cause.status !== 401) throw cause;
+    const latest = getAccessToken();
+    const refreshed = latest && latest !== token ? latest : await refreshAccessToken();
+    return operation(refreshed);
+  }
+}
+
 function billingStatus(message: string, error = false) { setStatus(document.querySelector("[data-billing-status]"), message, error); }
 
 const statusLabels: Record<string, { label: string; tone: string }> = {
@@ -54,7 +66,7 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", 
   return node;
 }
 
-function renderBilling(summary: HTMLElement, plans: HTMLElement, configuration: BillingConfiguration, subscription: BillingSubscription, organizationId: string, token: string, personal = false) {
+function renderBilling(summary: HTMLElement, plans: HTMLElement, configuration: BillingConfiguration, subscription: BillingSubscription, organizationId: string, personal = false) {
   summary.replaceChildren(); plans.replaceChildren();
   const renewal = subscription.currentPeriodEnd ? new Intl.DateTimeFormat("es-ES", { dateStyle: "long" }).format(new Date(subscription.currentPeriodEnd)) : null;
   const status = statusLabels[subscription.status] ?? { label: subscription.status, tone: "" };
@@ -65,7 +77,7 @@ function renderBilling(summary: HTMLElement, plans: HTMLElement, configuration: 
   const rows = element("dl", "rows");
   const management = element("div");
   const portal = element("button", "btn btn-secondary btn-sm", "Gestionar suscripción"); portal.type = "button"; portal.disabled = !configuration.configured;
-  portal.addEventListener("click", () => void startRedirect("portal", organizationId, token, portal));
+  portal.addEventListener("click", () => void startRedirect("portal", organizationId, portal));
   management.append(element("dt", "", "Gestión"), element("dd", "", "Cambia de plan, actualiza el método de pago o descarga facturas."), portal);
   rows.append(management);
   summary.append(header, rows); summary.hidden = false;
@@ -83,7 +95,7 @@ function renderBilling(summary: HTMLElement, plans: HTMLElement, configuration: 
       entitlements.append(item);
     }
     const checkout = element("button", current ? "btn btn-secondary" : "btn btn-primary", current ? "Plan actual" : "Elegir este plan"); checkout.type = "button"; checkout.disabled = current;
-    checkout.addEventListener("click", () => void startRedirect("checkout", organizationId, token, checkout, plan.priceId));
+    checkout.addEventListener("click", () => void startRedirect("checkout", organizationId, checkout, plan.priceId));
     card.append(element("p", "", current ? "Tu plan" : selected ? "Plan seleccionado: confirma para continuar" : "Plan"), element("h2", "", plan.name));
     if (plan.price) card.append(element("p", "", formatBillingPrice(plan.price)));
     card.append(entitlements, checkout); plans.append(card);
@@ -91,13 +103,13 @@ function renderBilling(summary: HTMLElement, plans: HTMLElement, configuration: 
   plans.hidden = configuration.plans.length === 0;
 }
 
-async function startRedirect(kind: "checkout" | "portal", organizationId: string, token: string, button: HTMLButtonElement, priceId?: string) {
+async function startRedirect(kind: "checkout" | "portal", organizationId: string, button: HTMLButtonElement, priceId?: string) {
   const current = billingGeneration;
   const originalText = button.textContent;
   button.textContent = kind === "portal" ? "Abriendo…" : "Redirigiendo…";
   button.disabled = true; billingStatus("");
   try {
-    const result = await billingRequest<BillingRedirect>(organizationId, kind, token, kind === "checkout" ? { priceId, quantity: 1 } : undefined);
+    const result = await withFreshToken((token) => billingRequest<BillingRedirect>(organizationId, kind, token, kind === "checkout" ? { priceId, quantity: 1 } : undefined));
     if (current !== billingGeneration || !getAccessToken() || document.querySelector<HTMLSelectElement>("[data-billing-organization] select")?.value !== organizationId) return;
     if (result.url) { window.location.assign(result.url); return; }
     billingStatus(result.reason ?? "La facturación de Stripe todavía no está configurada.", true);
@@ -105,7 +117,7 @@ async function startRedirect(kind: "checkout" | "portal", organizationId: string
   finally { button.disabled = false; button.textContent = originalText; }
 }
 
-function bindCreateOrganization(token: string) {
+function bindCreateOrganization() {
   const panel = document.querySelector<HTMLElement>("[data-create-organization]");
   const form = panel?.querySelector<HTMLFormElement>("form");
   const input = form?.querySelector<HTMLInputElement>('input[name="name"]');
@@ -122,14 +134,14 @@ function bindCreateOrganization(token: string) {
     const slug = slugify();
     if (slug.length < 3) { setStatus(status, "El nombre debe tener al menos 3 letras o números.", true); return; }
     button.disabled = true; button.textContent = "Creando…"; setStatus(status, "");
-    const create = (candidate: string) => request<Organization>("/organizations", { method: "POST", token, body: { name: input.value.trim(), slug: candidate } });
+    const create = (candidate: string) => withFreshToken((token) => request<Organization>("/organizations", { method: "POST", token, body: { name: input.value.trim(), slug: candidate } }));
     try {
       const organization = await create(slug).catch((cause: unknown) => {
         if (cause instanceof ApiError && ["SLUG_ALREADY_EXISTS", "ORGANIZATION_SLUG_ALREADY_EXISTS"].includes(cause.code ?? "")) return create(`${slug.slice(0, 150)}-${Math.random().toString(36).slice(2, 7)}`);
         throw cause;
       });
       const url = new URL(window.location.href); url.searchParams.set("organizationId", organization.id); window.history.replaceState(null, "", url);
-      panel.hidden = true; await bindBilling(token);
+      panel.hidden = true; await bindBilling();
     } catch (cause) { setStatus(status, cause instanceof ApiError ? cause.message : "No se ha podido crear la organización.", true); }
     finally { button.disabled = false; button.textContent = "Crear organización"; }
   });
@@ -143,7 +155,7 @@ export function clearBillingSession() {
   document.querySelector("[data-billing-plans]")?.replaceChildren();
 }
 
-export async function bindBilling(token: string) {
+export async function bindBilling() {
   const current = ++billingGeneration;
   const organizationControl = document.querySelector<HTMLElement>("[data-billing-organization]");
   const select = organizationControl?.querySelector<HTMLSelectElement>("select");
@@ -151,7 +163,7 @@ export async function bindBilling(token: string) {
   const plans = document.querySelector<HTMLElement>("[data-billing-plans]");
   if (!select || !summary || !plans) return;
   try {
-    const context = await bootstrapWorkspace(request, getAccessToken() ?? token, true);
+    const context = await withFreshToken((token) => bootstrapWorkspace(request, token, true));
     if (current !== billingGeneration || !getAccessToken()) return;
     const organizations = [...(context.personalWorkspace ? [context.personalWorkspace] : []), ...context.teams];
     select.replaceChildren();
@@ -161,12 +173,12 @@ export async function bindBilling(token: string) {
     if (createPanel) createPanel.hidden = true;
     if (create) {
       create.hidden = context.model === "individual" || organizations.length === 0;
-      create.onclick = () => bindCreateOrganization(getAccessToken() ?? token);
+      create.onclick = () => bindCreateOrganization();
     }
     const note = document.querySelector<HTMLElement>("[data-mixed-billing-note]");
     if (note) note.hidden = context.model !== "mixed";
     if (!context.billingSupported) { billingStatus("Este backend no incluye facturación."); return; }
-    if (!organizations.length) { if (context.model !== "individual") bindCreateOrganization(token); return; }
+    if (!organizations.length) { if (context.model !== "individual") bindCreateOrganization(); return; }
     organizations.forEach((organization) => { const option = document.createElement("option"); option.value = organization.id; option.textContent = organization.id === personal?.id ? "Personal" : organization.name; select.append(option); });
     const requestedId = new URLSearchParams(window.location.search).get("organizationId");
     if (requestedId && organizations.some((organization) => organization.id === requestedId)) select.value = requestedId;
@@ -183,14 +195,13 @@ export async function bindBilling(token: string) {
       billingStatus("Cargando facturación…");
       try {
         const [configuration, subscription] = await Promise.all([
-          billingRequest<BillingConfiguration>(selectedId, "configuration", getAccessToken() ?? token),
-          billingRequest<BillingSubscription>(selectedId, "subscription", getAccessToken() ?? token),
+          withFreshToken((token) => billingRequest<BillingConfiguration>(selectedId, "configuration", token)),
+          withFreshToken((token) => billingRequest<BillingSubscription>(selectedId, "subscription", token)),
         ]);
-        const activeToken = getAccessToken();
-        if (current !== billingGeneration || generation !== requestGeneration || !activeToken) return;
-        renderBilling(summary, plans, configuration, subscription, selectedId, activeToken, selectedId === personal?.id);
+        if (current !== billingGeneration || generation !== requestGeneration || !getAccessToken()) return;
+        renderBilling(summary, plans, configuration, subscription, selectedId, selectedId === personal?.id);
         if (configuration.configured) billingStatus("");
-      } catch (cause) { if (current === billingGeneration && generation === requestGeneration && getAccessToken()) billingStatus(cause instanceof Error ? cause.message : "No se ha podido cargar la facturación.", true); }
+      } catch (cause) { if (!getAccessToken() || (current === billingGeneration && generation === requestGeneration)) billingStatus(cause instanceof Error ? cause.message : "No se ha podido cargar la facturación.", true); }
     };
     select.onchange = () => void load();
     await load();
