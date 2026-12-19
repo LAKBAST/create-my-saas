@@ -358,6 +358,50 @@ describe('AppController (e2e)', () => {
     ]);
   });
 
+  it('clears session cookies and revokes all refresh sessions when changing password', async () => {
+    app.get(ConfigService).set('RATE_LIMIT_ENABLED', false);
+    const credentials = { email: 'change-pass@example.com', password: 'password123', name: 'Change Pass' };
+    const http = app.getHttpServer();
+    await request(http).post('/auth/register').send(credentials).expect(201);
+
+    for (const [index, endpoint] of ['/auth/password/change', '/users/me/password'].entries()) {
+      const currentPassword = index === 0 ? credentials.password : 'changed-pass1';
+      const nextPassword = index === 0 ? 'changed-pass1' : 'changed-pass2';
+      const sessionA = await request(http).post('/auth/login').send({ email: credentials.email, password: currentPassword }).expect(200);
+      const sessionB = await request(http).post('/auth/login').send({ email: credentials.email, password: currentPassword }).expect(200);
+      const cookiesA = cookieValues(sessionA);
+      const cookiesB = cookieValues(sessionB);
+
+      await request(http)
+        .post(endpoint)
+        .set('Authorization', `Bearer ${sessionA.body.accessToken}`)
+        .send({ currentPassword: 'wrong-password1', newPassword: nextPassword })
+        .expect(401);
+
+      const changed = await request(http)
+        .post(endpoint)
+        .set('Authorization', `Bearer ${sessionA.body.accessToken}`)
+        .set('Cookie', cookiesA.header)
+        .send({ currentPassword, newPassword: nextPassword })
+        .expect(204);
+
+      const setCookies = Array.isArray(changed.headers['set-cookie'])
+        ? changed.headers['set-cookie']
+        : changed.headers['set-cookie'] ? [changed.headers['set-cookie']] : [];
+      const clearedRefresh = setCookies.find((cookie) => cookie.startsWith('refresh_token='));
+      const clearedCsrf = setCookies.find((cookie) => cookie.startsWith('csrf_token='));
+      expect(clearedRefresh).toMatch(/^refresh_token=;/);
+      expect(clearedRefresh).toMatch(/(?:^|;\s*)Path=\/auth(?:;|$)/);
+      expect(clearedCsrf).toMatch(/^csrf_token=;/);
+      expect(clearedCsrf).toMatch(/(?:^|;\s*)Path=\/(?:;|$)/);
+
+      await request(http).post('/auth/refresh').set('Cookie', cookiesA.header).set('X-CSRF-Token', cookiesA.csrf).expect(401);
+      await request(http).post('/auth/refresh').set('Cookie', cookiesB.header).set('X-CSRF-Token', cookiesB.csrf).expect(401);
+      await request(http).post('/auth/login').send({ email: credentials.email, password: currentPassword }).expect(401);
+      await request(http).post('/auth/login').send({ email: credentials.email, password: nextPassword }).expect(200);
+    }
+  });
+
   it('exchanges PKCE state once, persists provider subjects, and rejects identity conflicts', async () => {
     const config = app.get(ConfigService);
     const auth = app.get(AuthService);

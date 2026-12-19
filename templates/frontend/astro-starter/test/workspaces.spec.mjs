@@ -123,3 +123,70 @@ test('visitor selects a public plan and confirms it in personal billing after lo
   await expect(page.getByRole('heading', { name: 'Crea tu organización' })).toBeHidden();
   expect(checkout).toBe(0);
 });
+
+test('token renewal registers one visibilitychange listener across refreshes', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__visibilityListenerCount = 0;
+    const original = document.addEventListener.bind(document);
+    document.addEventListener = (type, listener, options) => {
+      if (type === 'visibilitychange') window.__visibilityListenerCount += 1;
+      return original(type, listener, options);
+    };
+  });
+  let refreshes = 0;
+  await page.route('**/auth/refresh', (route) => {
+    refreshes += 1;
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const payload = Buffer.from(JSON.stringify({ sub: 'user-1', exp: Math.floor(Date.now() / 1000) + 10 })).toString('base64url');
+    return route.fulfill({ json: { accessToken: `${header}.${payload}.sig`, user: { id: 'user-1', name: 'Customer', email: 'customer@example.test', email_verified: true, is_active: true } } });
+  });
+  await page.route('**/api/admin/access', (route) => route.fulfill({ json: { allowed: false } }));
+  await page.route('**/workspaces/bootstrap', (route) => route.fulfill({ json: { model: 'individual', personalWorkspace: personal, teams: [], billingSupported: billing } }));
+
+  await page.goto('/app/');
+  await expect(page.getByRole('heading', { name: 'Tu base de producto' })).toBeVisible();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => refreshes).toBeGreaterThanOrEqual(2);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => refreshes).toBeGreaterThanOrEqual(3);
+  expect(await page.evaluate(() => window.__visibilityListenerCount)).toBe(1);
+});
+
+test('billing uses renewed access token and refreshes on 401', async ({ page }) => {
+  test.skip(!billing, 'Requires the billing overlay');
+  let refreshes = 0;
+  const authTokens = [];
+  await page.route('**/auth/refresh', (route) => {
+    refreshes += 1;
+    return route.fulfill({ json: { accessToken: `billing-token-${refreshes}`, user: { id: 'user-1', name: 'Customer', email: 'customer@example.test', email_verified: true, is_active: true } } });
+  });
+  await page.route('**/api/admin/access', (route) => route.fulfill({ json: { allowed: false } }));
+  await page.route('**/workspaces/bootstrap', (route) => route.fulfill({ json: { model: 'individual', personalWorkspace: personal, teams: [], billingSupported: true } }));
+  await page.route(/\/(organizations\/[^/]+\/billing\/|billing\/organizations\/)/, (route) => {
+    const url = new URL(route.request().url());
+    const auth = route.request().headers().authorization;
+    if (url.pathname.endsWith('/configuration')) return route.fulfill({ json: { configured: true, plans: [{ priceId: 'price_pro', name: 'Pro', entitlements: {}, labels: {}, price: null }] } });
+    if (url.pathname.endsWith('/checkout')) {
+      authTokens.push({ action: 'checkout', auth });
+      if (auth === 'Bearer billing-token-1') return route.fulfill({ status: 401, json: { error: { code: 'EXPIRED_TOKEN' } } });
+      return route.fulfill({ json: { url: null, reason: 'Checkout tras renovar' } });
+    }
+    if (url.pathname.endsWith('/portal')) {
+      authTokens.push({ action: 'portal', auth });
+      return route.fulfill({ json: { url: null, reason: 'Portal vigente' } });
+    }
+    return route.fulfill({ json: { plan: 'Personal Free', status: 'active', seats: 1, currentPeriodEnd: null, cancelAtPeriodEnd: false } });
+  });
+
+  await page.goto('/billing/');
+  await expect(page.getByRole('heading', { name: 'Plan actual: Personal Free' })).toBeVisible();
+  await page.getByRole('button', { name: 'Elegir este plan' }).click();
+  await expect(page.locator('[data-billing-status]')).toHaveText('Checkout tras renovar');
+  await page.getByRole('button', { name: 'Gestionar suscripción' }).click();
+  await expect(page.locator('[data-billing-status]')).toHaveText('Portal vigente');
+  expect(authTokens).toEqual([
+    { action: 'checkout', auth: 'Bearer billing-token-1' },
+    { action: 'checkout', auth: 'Bearer billing-token-2' },
+    { action: 'portal', auth: 'Bearer billing-token-2' },
+  ]);
+});

@@ -293,3 +293,37 @@ class AuthenticationApiTests(unittest.TestCase):
         conflicting = SimpleNamespace(email="other@example.com", name="Other", provider_account_id="google-subject-1")
         with self.assertRaisesRegex(Exception, "linked to a different user"):
             __import__("asyncio").run(service.login_oauth("google", conflicting))
+
+    def test_change_password_clears_session_cookies_and_revokes_all_sessions(self):
+        self.register()
+        for index, endpoint in enumerate(("/auth/password/change", "/users/me/password")):
+            current_password = self.registration["password"] if index == 0 else "changed-pass1"
+            new_password = "changed-pass1" if index == 0 else "changed-pass2"
+            login = self.login(password=current_password)
+            self.assertEqual(login.status_code, 200)
+            access_token = login.json()["access_token"]
+            user = self.users.users_by_email[self.registration["email"]]
+
+            wrong = self.client.post(
+                endpoint,
+                headers={"Authorization": f"Bearer {access_token}"},
+                json={"currentPassword": "wrong-password1", "newPassword": new_password},
+            )
+            self.assertEqual((wrong.status_code, wrong.json()["error"]["code"]), (401, "INVALID_CREDENTIALS"))
+
+            with patch.object(AuthService, "revoke_all", new=AsyncMock()) as revoke_all:
+                changed = self.client.post(
+                    endpoint,
+                    headers={"Authorization": f"Bearer {access_token}"},
+                    json={"currentPassword": current_password, "newPassword": new_password},
+                )
+
+            self.assertEqual(changed.status_code, 204)
+            revoke_all.assert_awaited_once_with(user.id)
+            cookies = changed.headers.get_list("set-cookie")
+            refresh_cookie = next(cookie for cookie in cookies if cookie.startswith(f"{settings.refresh_cookie_name}="))
+            csrf_cookie = next(cookie for cookie in cookies if cookie.startswith(f"{settings.csrf_cookie_name}="))
+            self.assertIn("Max-Age=0", refresh_cookie)
+            self.assertIn("Path=/auth", refresh_cookie)
+            self.assertIn("Max-Age=0", csrf_cookie)
+            self.assertIn("Path=/", csrf_cookie)

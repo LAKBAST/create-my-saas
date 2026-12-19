@@ -529,3 +529,44 @@ class PostgresSecurityIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async with SessionLocal() as db:
             self.assertEqual(await db.scalar(select(func.count()).select_from(User)), 1)
             self.assertEqual(await db.scalar(select(func.count()).select_from(OAuthAccount)), 1)
+
+    async def test_change_password_revokes_all_sessions_in_postgres_and_clears_cookies(self):
+        import httpx
+        from main import app
+        from src.core import middleware as middleware_module
+        from src.modules.auth.security.password import hash_password
+
+        password = "initial-password1"
+        user = await self._create_user(
+            "changepass@example.com",
+            verified=True,
+            password_hash=await hash_password(password),
+        )
+        with patch.object(
+            middleware_module,
+            "settings",
+            Settings(**{**middleware_module.settings.__dict__, "rate_limit_enabled": False}),
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://testserver",
+            ) as client:
+                for index, endpoint in enumerate(("/auth/password/change", "/users/me/password")):
+                    current_password = password if index == 0 else "updated-password1"
+                    new_password = "updated-password1" if index == 0 else "updated-password2"
+                    async with SessionLocal() as db:
+                        auth = AuthService(db, UserRepository(db))
+                        session_a, refresh_a = await auth.issue_session(user)
+                        _, refresh_b = await auth.issue_session(user)
+
+                    response = await client.post(
+                        endpoint,
+                        headers={"Authorization": f"Bearer {session_a['access_token']}"},
+                        json={"currentPassword": current_password, "newPassword": new_password},
+                    )
+                    self.assertEqual(response.status_code, 204)
+                    cookies = response.headers.get_list("set-cookie")
+                    self.assertTrue(any(c.startswith(f"{settings.refresh_cookie_name}=") and "Max-Age=0" in c for c in cookies))
+                    self.assertTrue(any(c.startswith(f"{settings.csrf_cookie_name}=") and "Max-Age=0" in c for c in cookies))
+                    self.assertIsNone(await self._refresh(refresh_a))
+                    self.assertIsNone(await self._refresh(refresh_b))
