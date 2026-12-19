@@ -84,4 +84,15 @@ describe('production configuration', () => {
   it('keeps development examples available locally', () => {
     expect(validateEnvironment({ SECRET_KEY: 'change-me-in-production', DATABASE_URL: 'postgresql://localhost/app' }).APP_ENV).toBe('development');
   });
+  it('enables rate limiting by default with the shared general and authentication thresholds', () => {
+    const environment = { SECRET_KEY: 'test-secret', APP_ENV: 'test' };
+    expect(validateEnvironment(environment)).toMatchObject({
+      RATE_LIMIT_ENABLED: true,
+      RATE_LIMIT_REQUESTS: 30,
+      RATE_LIMIT_WINDOW_SECONDS: 60,
+      AUTH_RATE_LIMIT_REQUESTS: 5,
+      AUTH_RATE_LIMIT_WINDOW_SECONDS: 60,
+    });
+    expect(validateEnvironment({ ...environment, RATE_LIMIT_ENABLED: 'false' }).RATE_LIMIT_ENABLED).toBe(false);
+  });
 });

@@ -5,6 +5,7 @@ import type { Request, Response } from 'express';
 import { AppError } from '../errors/app.error';
 import { AUTH_RATE_LIMIT_BUCKET } from './auth-rate-limit.decorator';
 import { RateLimitService } from './rate-limit.service';
+import { SKIP_RATE_LIMIT } from './skip-rate-limit.decorator';
 @Injectable()
 export class RateLimitGuard implements CanActivate {
   constructor(
@@ -13,6 +14,7 @@ export class RateLimitGuard implements CanActivate {
     private readonly reflector: Reflector,
   ) {}
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    if (this.reflector.get<boolean>(SKIP_RATE_LIMIT, context.getHandler())) return true;
     const request = context.switchToHttp().getRequest<Request>();
     const authBucket = this.reflector.get<string>(AUTH_RATE_LIMIT_BUCKET, context.getHandler());
     const routeBucket = `route:${request.method}:${(request.route as { path?: string } | undefined)?.path ?? request.path}`;
