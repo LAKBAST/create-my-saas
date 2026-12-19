@@ -516,6 +516,32 @@ test(`${backend} + ${frontend}${featureKey ? ` + ${featureKey}` : ''} exercises 
     });
   }
 
+  if (frontend === 'astro') {
+    await test.step('changing the password from the account form logs out and allows a new login', async () => {
+      await page.goto('/account/');
+      const form = page.locator('[data-change-password]');
+      const newPassword = 'browser-new-password-456';
+      await expect(form).toBeVisible();
+      await form.locator('input[name="currentPassword"]').fill(credentials.password);
+      await form.locator('input[name="newPassword"]').fill(newPassword);
+      await form.locator('input[name="confirmation"]').fill(newPassword);
+      const changed = await waitForApi(page, '/auth/password/change', () => form.getByRole('button', { name: 'Cambiar contraseña' }).click());
+      expect(changed.request().method()).toBe('POST');
+      expect(changed.status()).toBe(204);
+      await expect(page).toHaveURL(/\/login\/\?passwordChanged=1$/);
+      await expect(page.locator('[data-form-status]')).toHaveText('Contraseña actualizada. Inicia sesión con la nueva contraseña.');
+      await page.goto(paths.protected);
+      await expectPath(page, paths.login);
+
+      await page.locator('input[name="email"]').fill(credentials.email);
+      await page.locator('input[name="password"]').fill(newPassword);
+      const login = await waitForApi(page, '/auth/login', () => page.getByRole('button', { name: /Iniciar sesión|Entrar/i }).click());
+      expect(login.status()).toBe(200);
+      await expectPath(page, paths.protected);
+      await expect(page.getByRole('heading', { name: /Tu base de producto/i })).toBeVisible();
+    });
+  }
+
   await test.step('logout revokes the browser session and protects the route again', async () => {
     const logout = await waitForApi(page, '/auth/logout', () => page.getByRole('button', { name: /Cerrar sesión|Salir/i }).click());
     expect(logout.status()).toBe(204);
