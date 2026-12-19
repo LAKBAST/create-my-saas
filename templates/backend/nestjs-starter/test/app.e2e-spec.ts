@@ -9,6 +9,7 @@ import { configureApplication } from './../src/app.setup';
 import { SecureEmailService } from './../src/auth/secure-email.service';
 import { createHash, randomUUID } from 'node:crypto';
 import { AuthService } from '../src/auth/auth.service';
+import { RateLimitService } from '../src/common/rate-limit/rate-limit.service';
 import { OAuthAccount } from '../src/auth/oauth-account.entity';
 import { OAuthState } from '../src/auth/oauth-state.entity';
 import { UsersService } from '../src/users/users.service';
@@ -37,6 +38,7 @@ describe('AppController (e2e)', () => {
       .compile();
 
     app = moduleFixture.createNestApplication({ rawBody: true });
+    app.get(ConfigService).set('RATE_LIMIT_PREFIX', `e2e:${randomUUID()}`);
     configureApplication(app);
     await app.init();
     await resetDatabase(app.get(DataSource));
@@ -108,6 +110,91 @@ describe('AppController (e2e)', () => {
       expect(limited.headers['retry-after']).toBe('120');
       expect(limited.body.error.code).toBe('RATE_LIMITED');
     }
+  });
+
+  it('limits OAuth state creation across both start routes and limits callbacks independently', async () => {
+    const config = app.get(ConfigService);
+    config.set('RATE_LIMIT_ENABLED', true);
+    config.set('AUTH_RATE_LIMIT_REQUESTS', 2);
+    config.set('AUTH_RATE_LIMIT_WINDOW_SECONDS', 120);
+    config.set('OAUTH_ENABLED', true);
+    config.set('OAUTH_GOOGLE_CLIENT_ID', 'test-client');
+    config.set('OAUTH_GOOGLE_CLIENT_SECRET', 'test-secret');
+    config.set('OAUTH_GOOGLE_REDIRECT_URI', 'http://localhost:3001/auth/oauth/google/callback');
+    const states = app.get(DataSource).getRepository(OAuthState);
+    const initialCount = await states.count();
+    const http = app.getHttpServer();
+
+    await request(http).get('/auth/oauth/google/start').expect(307);
+    await request(http).get('/auth/oauth/google').expect(200);
+    expect(await states.count()).toBe(initialCount + 2);
+    for (const path of ['/auth/oauth/google/start', '/auth/oauth/google']) {
+      const limited = await request(http).get(path).expect(429);
+      expect(limited.headers['retry-after']).toBe('120');
+      expect(limited.body.error.code).toBe('RATE_LIMITED');
+    }
+    expect(await states.count()).toBe(initialCount + 2);
+
+    const callback = '/auth/oauth/google/callback?state=invalid&code=invalid';
+    await request(http).get(callback).expect(400);
+    await request(http).get(callback).expect(400);
+    const limited = await request(http).get(callback).expect(429);
+    expect(limited.headers['retry-after']).toBe('120');
+    expect(limited.body.error.code).toBe('RATE_LIMITED');
+    expect(await states.count()).toBe(initialCount + 2);
+  });
+
+  it('shares the strict password change bucket between both routes before JWT validation', async () => {
+    const config = app.get(ConfigService);
+    config.set('RATE_LIMIT_ENABLED', true);
+    config.set('AUTH_RATE_LIMIT_REQUESTS', 2);
+    config.set('AUTH_RATE_LIMIT_WINDOW_SECONDS', 120);
+    const http = app.getHttpServer();
+
+    await request(http).post('/auth/password/change').expect(401);
+    await request(http).post('/users/me/password').expect(401);
+    for (const path of ['/auth/password/change', '/users/me/password']) {
+      const limited = await request(http).post(path).expect(429);
+      expect(limited.headers['retry-after']).toBe('120');
+      expect(limited.body.error.code).toBe('RATE_LIMITED');
+    }
+  });
+
+  it('applies the general limit once per request across controllers and exempts health and readiness', async () => {
+    const config = app.get(ConfigService);
+    config.set('RATE_LIMIT_ENABLED', true);
+    config.set('RATE_LIMIT_REQUESTS', 2);
+    config.set('RATE_LIMIT_WINDOW_SECONDS', 60);
+    const http = app.getHttpServer();
+    const routes = [
+      () => request(http).get('/organizations'),
+      () => request(http).get(`/billing/organizations/${randomUUID()}`),
+      () => request(http).get('/admin/access'),
+      () => request(http).post('/workspaces/bootstrap'),
+    ];
+    for (const route of routes) {
+      await route().expect(401);
+      await route().expect(401);
+      const limited = await route().expect(429);
+      expect(limited.headers['retry-after']).toBe('60');
+      expect(limited.body.error.code).toBe('RATE_LIMITED');
+    }
+    for (const path of ['/', '/billing/plans']) {
+      await request(http).get(path).expect(200);
+      await request(http).get(path).expect(200);
+      const limited = await request(http).get(path).expect(429);
+      expect(limited.headers['retry-after']).toBe('60');
+      expect(limited.body.error.code).toBe('RATE_LIMITED');
+    }
+
+    const redisReady = jest.spyOn(app.get(RateLimitService), 'isRedisAvailable').mockResolvedValue(true);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await request(http).get('/health').expect(200, { status: 'ok' });
+      await request(http).get('/ready').expect(200);
+    }
+    redisReady.mockResolvedValue(false);
+    await request(http).get('/ready').expect(503);
+    await request(http).get('/health').expect(200);
   });
 
   it('registers, authenticates and returns the current user', async () => {
@@ -741,7 +828,7 @@ async function registerAndLogin(
 
 async function resetDatabase(dataSource: DataSource): Promise<void> {
   if (dataSource.options.type === 'postgres') {
-    await dataSource.query('TRUNCATE TABLE "billing_webhook_events", "users" RESTART IDENTITY CASCADE');
+    await dataSource.query('TRUNCATE TABLE "billing_webhook_events", "oauth_states", "users" RESTART IDENTITY CASCADE');
     return;
   }
   await dataSource.synchronize(true);

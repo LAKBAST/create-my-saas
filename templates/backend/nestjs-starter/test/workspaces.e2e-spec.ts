@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import request from 'supertest';
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes, createHash, randomUUID } from 'node:crypto';
 import { jest } from '@jest/globals';
 import { AppModule } from '../src/app.module';
 import { configureApplication } from '../src/app.setup';
@@ -26,10 +26,11 @@ describe('Product models and private personal workspaces', () => {
       .overrideProvider(SecureEmailService).useValue({ send: async () => undefined }).compile();
     app = module.createNestApplication(); configureApplication(app); await app.init();
     db = app.get(DataSource); config = app.get(ConfigService);
+    config.set('RATE_LIMIT_PREFIX', `e2e:${randomUUID()}`);
     // sql.js creates a fresh in-memory database per app; PostgreSQL persists
     // across cases and suites, so reset the dedicated e2e database explicitly.
     if (db.options.type === 'postgres') {
-      await db.query('TRUNCATE TABLE "billing_webhook_events", "users" RESTART IDENTITY CASCADE');
+      await db.query('TRUNCATE TABLE "billing_webhook_events", "oauth_states", "users" RESTART IDENTITY CASCADE');
     } else {
       await db.synchronize(true);
     }
