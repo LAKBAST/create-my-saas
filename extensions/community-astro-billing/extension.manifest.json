@@ -30,8 +30,7 @@
       "replace": [
         "astro.config.mjs",
         "src/lib/navigation.ts",
-        "src/pages/pricing.astro",
-        "src/scripts/auth.ts"
+        "src/pages/pricing.astro"
       ],
       "environment": [],
       "migrations": []

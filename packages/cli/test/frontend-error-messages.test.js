@@ -11,7 +11,6 @@ const executableClients = [
 ];
 const astroClients = [
   'templates/frontend/astro-starter/src/scripts/auth.ts',
-  'extensions/community-astro-billing/overlays/frontend/src/scripts/auth.ts',
 ];
 
 const modules = await Promise.all(executableClients.map((path) => import(pathToFileURL(resolve(root, path)).href)));
@@ -46,7 +45,8 @@ test('stable backend codes and unknown failures produce safe Spanish UI copy', (
 });
 
 test('API clients never use backend message fields as UI copy', async () => {
-  for (const path of [...executableClients, ...astroClients]) {
+  const astroBillingClient = 'extensions/community-astro-billing/overlays/frontend/src/scripts/billing.ts';
+  for (const path of [...executableClients, ...astroClients, astroBillingClient]) {
     const source = await readFile(resolve(root, path), 'utf8');
     assert.doesNotMatch(source, /error\?\.message|responseBody\.message|result\.message/);
   }

@@ -8,7 +8,20 @@ const baseUrl = (import.meta.env?.PUBLIC_API_BASE_URL ?? "").replace(/\/$/, "");
 const csrfCookieName = import.meta.env?.PUBLIC_CSRF_COOKIE_NAME ?? "csrf_token";
 let accessToken: string | null = null;
 
-class ApiError extends Error {
+type BillingExtension = {
+  bindBilling(token: string): Promise<void>;
+  clearBillingSession(): void;
+};
+
+// The community extension adds this module only to billing-enabled projects.
+// A lazy glob keeps the base template buildable without the extension.
+const billingModules: Partial<Record<string, () => Promise<BillingExtension>>> = import.meta.glob<BillingExtension>("./billing.ts");
+const loadBilling = billingModules["./billing.ts"];
+let billing: BillingExtension | undefined;
+
+export function getAccessToken() { return accessToken; }
+
+export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
 
@@ -98,7 +111,7 @@ function user(value: UserWire): User {
   return { id: String(value.id), name: String(value.name), email: String(value.email), emailVerified: Boolean(value.emailVerified ?? value.email_verified), isActive: Boolean(value.isActive ?? value.is_active) };
 }
 
-async function request<T>(path: string, init: Omit<RequestInit, "body"> & { body?: unknown; token?: string | null } = {}) {
+export async function request<T>(path: string, init: Omit<RequestInit, "body"> & { body?: unknown; token?: string | null } = {}) {
   const { body, token, headers, ...options } = init;
   const requestHeaders = new Headers(headers);
   if (body !== undefined) requestHeaders.set("content-type", "application/json");
@@ -154,13 +167,13 @@ function scheduleRenewal(token: string) {
   const lifetime = accessTokenLifetime(token);
   if (lifetime === null) return;
   const expiresAt = Date.now() + lifetime * 1000;
-  const renew = () => { if (Date.now() >= expiresAt - 60_000) void restoreSession().catch(() => { accessToken = null; clearAdminSession(); }); };
+  const renew = () => { if (Date.now() >= expiresAt - 60_000) void restoreSession().catch(() => { accessToken = null; billing?.clearBillingSession(); clearAdminSession(); }); };
   renewalTimer = setTimeout(renew, Math.max(expiresAt - 60_000 - Date.now(), 5_000));
   // Timers are throttled in background tabs, so also check when the tab is shown.
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && accessToken === token) renew(); });
 }
 
-function setStatus(target: Element | null, message: string, error = false) {
+export function setStatus(target: Element | null, message: string, error = false) {
   if (!target) return;
   target.textContent = message;
   target.classList.toggle("error", error);
@@ -247,11 +260,16 @@ async function bindProtectedPage() {
     document.querySelectorAll<HTMLElement>("[data-if-verified]").forEach((node) => { node.hidden = !session.user.emailVerified; });
     document.querySelectorAll<HTMLElement>("[data-if-unverified]").forEach((node) => { node.hidden = session.user.emailVerified; });
     document.querySelector<HTMLElement>("[data-protected-content]")?.removeAttribute("hidden");
-    try { await bootstrapWorkspace(request, session.accessToken, false); } catch (error) {
+    const billingPage = document.querySelector("[data-billing]");
+    if (!loadBilling || !billingPage) try { await bootstrapWorkspace(request, session.accessToken, Boolean(loadBilling)); } catch (error) {
       if (error instanceof ApiError && error.status === 401) throw error;
       setStatus(document.querySelector("[data-workspace-status]"), error instanceof Error ? error.message : "No se ha podido preparar tu espacio de trabajo.", true);
     }
     await initializeAdmin((path, signal) => request(`${baseUrl ? "/admin" : "/api/admin"}/${path}`, { token: accessToken, signal, cache: "no-store" }));
+    if (loadBilling && billingPage) {
+      billing = await loadBilling();
+      void billing.bindBilling(session.accessToken);
+    }
   } catch (error) {
     clearAdminSession();
     if (document.querySelector('[data-admin-page]') && error instanceof ApiError && [0, 404].includes(error.status)) adminUnavailable();

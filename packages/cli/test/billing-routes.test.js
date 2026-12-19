@@ -7,7 +7,7 @@ import { Script, createContext } from 'node:vm';
 const sources = [
   'templates/frontend/nextjs-starter/app/lib/api.ts',
   'templates/frontend/react-router-starter/app/lib/api.client.ts',
-  'extensions/community-astro-billing/overlays/frontend/src/scripts/auth.ts',
+  'extensions/community-astro-billing/overlays/frontend/src/scripts/billing.ts',
 ];
 class ApiError extends Error {
   constructor(status) { super(`HTTP ${status}`); this.status = status; }
