@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { defaultTemplatesDirectory } from '../src/catalog.js';
+import { defaultExtensionsDirectory, defaultTemplatesDirectory } from '../src/catalog.js';
 import { parseArguments, run } from '../src/cli.js';
 import { generateProject } from '../src/generator.js';
 
@@ -520,6 +520,31 @@ test('generates Astro billing with NestJS and records the selected feature', (t)
   const billingLayout = readFileSync(join(destination, 'frontend', 'src', 'layouts', 'BaseLayout.astro'), 'utf8');
   assert.match(billingLayout, /noindex\?: boolean/);
   assert.match(billingLayout, /initializePostHog/);
+});
+
+test('Astro billing preserves the base authentication script for every supported backend', (t) => {
+  const workspace = temporaryDirectory();
+  t.after(() => rmSync(workspace, { recursive: true, force: true }));
+
+  const overlay = join(defaultExtensionsDirectory, 'community-astro-billing', 'overlays', 'frontend');
+  assert.equal(existsSync(join(overlay, 'src', 'scripts', 'auth.ts')), false);
+
+  for (const backendId of ['fastapi', 'nestjs']) {
+    const base = join(workspace, backendId);
+    const billing = join(workspace, `${backendId}-billing`);
+    const options = { backendId, frontendId: 'astro', templatesDirectory: defaultTemplatesDirectory };
+    generateProject({ ...options, destination: base });
+    generateProject({ ...options, destination: billing, featureIds: ['billing'] });
+
+    const scripts = ['frontend', 'src', 'scripts'];
+    assert.deepEqual(
+      readFileSync(join(billing, ...scripts, 'auth.ts')),
+      readFileSync(join(base, ...scripts, 'auth.ts')),
+      `${backendId}: billing must use the same authentication script as Astro`,
+    );
+    assert.equal(existsSync(join(base, ...scripts, 'billing.ts')), false);
+    assert.equal(existsSync(join(billing, ...scripts, 'billing.ts')), true);
+  }
 });
 
 test('rejects an unknown template without creating output', (t) => {
