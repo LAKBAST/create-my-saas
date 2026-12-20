@@ -90,6 +90,17 @@ test('seed refuses production mode, remote databases and configured mail deliver
   assert.equal(api.calls.length, 0);
 });
 
+test('seed connects to the configured local API port', async (t) => {
+  const root = project(t, 'fastapi', 'individual');
+  const path = join(root, 'backend', '.env');
+  writeFileSync(path, `${readFileSync(path, 'utf8')}PORT=43210\n`);
+  const api = fakeApi('individual');
+  await seedDemo(root, { request: async (input, options) => {
+    assert.equal(new URL(input).origin, 'http://127.0.0.1:43210');
+    return api.request(input, options);
+  } });
+});
+
 test('seed reports an unavailable API without creating credentials', async (t) => {
   const root = project(t, 'fastapi', 'teams');
   await assert.rejects(seedDemo(root, { request: async () => { throw new Error('offline'); } }), /Local API is unavailable/);

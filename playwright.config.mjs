@@ -16,11 +16,11 @@ export default defineConfig({
     ? [['line'], ['html', { outputFolder: 'playwright-report', open: 'never' }]]
     : [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],
   use: {
-    baseURL: 'http://127.0.0.1:3100',
+    baseURL: `http://127.0.0.1:${process.env.E2E_FRONTEND_PORT ?? 3100}`,
     browserName: 'chromium',
     headless: true,
-    trace: 'retain-on-failure',
-    screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    trace: process.env.CI_LOCAL ? 'off' : 'retain-on-failure',
+    screenshot: process.env.CI_LOCAL ? 'off' : 'only-on-failure',
+    video: process.env.CI_LOCAL ? 'off' : 'retain-on-failure',
   },
 });
