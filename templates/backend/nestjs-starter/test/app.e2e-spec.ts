@@ -12,6 +12,7 @@ import { AuthService } from '../src/auth/auth.service';
 import { RateLimitService } from '../src/common/rate-limit/rate-limit.service';
 import { OAuthAccount } from '../src/auth/oauth-account.entity';
 import { OAuthState } from '../src/auth/oauth-state.entity';
+import { RefreshSession } from '../src/auth/refresh-session.entity';
 import { UsersService } from '../src/users/users.service';
 import { User } from '../src/users/user.entity';
 import { BillingCustomer } from '../src/billing/billing-customer.entity';
@@ -467,6 +468,113 @@ describe('AppController (e2e)', () => {
       .set('X-CSRF-Token', replacement.csrf)
       .expect(401);
   });
+
+  it.each([false, true])('handles existing password credentials on OAuth linking (emailVerified=%s)', async (verified) => {
+    const config = app.get(ConfigService);
+    const database = app.get(DataSource);
+    const http = app.getHttpServer();
+    config.set('RATE_LIMIT_ENABLED', false);
+    config.set('OAUTH_ENABLED', true);
+    config.set('OAUTH_GOOGLE_CLIENT_ID', 'google-client');
+    config.set('OAUTH_GOOGLE_CLIENT_SECRET', 'google-secret');
+    config.set('OAUTH_GOOGLE_REDIRECT_URI', 'http://localhost:3001/auth/oauth/google/callback');
+
+    const credentials = { email: `oauth-link-${verified}@example.com`, password: 'password123', name: 'OAuth Link' };
+    await request(http).post('/auth/register').send(credentials).expect(201);
+    if (verified) {
+      await database.getRepository(User).update({ email: credentials.email }, { emailVerified: true });
+    }
+    const priorLogin = await request(http).post('/auth/login').send(loginPayload(credentials)).expect(200);
+    const priorCookies = cookieValues(priorLogin);
+
+    const start = await request(http).get('/auth/oauth/google').expect(200);
+    const state = new URL(start.body.authorizationUrl as string).searchParams.get('state')!;
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async (_input, init) => {
+        if (init?.method === 'POST') return { ok: true, json: async () => ({ access_token: 'provider-token' }) } as Response;
+        return { ok: true, json: async () => ({ sub: `google-link-${verified}`, email: credentials.email, email_verified: true, name: credentials.name }) } as Response;
+      }) as typeof fetch;
+
+      await request(http)
+        .get(`/auth/oauth/google/callback?code=code1&state=${encodeURIComponent(state)}`)
+        .expect(303);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    const updated = await database.getRepository(User)
+      .createQueryBuilder('user')
+      .addSelect('user.passwordHash')
+      .where('user.email = :email', { email: credentials.email })
+      .getOneOrFail();
+    expect(updated.emailVerified).toBe(true);
+    if (verified) expect(updated.passwordHash).toEqual(expect.any(String));
+    else expect(updated.passwordHash).toBeNull();
+
+    await request(http)
+      .post('/auth/login')
+      .send(loginPayload(credentials))
+      .expect(verified ? 200 : 401);
+    await request(http)
+      .post('/auth/refresh')
+      .set('Cookie', priorCookies.header)
+      .set('X-CSRF-Token', priorCookies.csrf)
+      .expect(verified ? 200 : 401);
+  });
+
+  (process.env.POSTGRES_INTEGRATION_TESTS === '1' ? it : it.skip)('revokes an uncommitted refresh replacement when OAuth verifies its owner', async () => {
+    const auth = app.get(AuthService);
+    const database = app.get(DataSource);
+    const credentials = { email: 'oauth-refresh-race@example.com', password: 'password123', name: 'Race' };
+    await auth.register(credentials);
+    const original = await auth.login(credentials);
+    const user = await database.getRepository(User).findOneByOrFail({ email: credentials.email });
+    let ready!: () => void;
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => { ready = resolve; });
+    const resume = new Promise<void>((resolve) => { release = resolve; });
+    const runner = database.createQueryRunner();
+    const commit = runner.commitTransaction.bind(runner);
+    jest.spyOn(runner, 'commitTransaction').mockImplementation(async () => {
+      ready();
+      await resume;
+      await commit();
+    });
+    const runnerSpy = jest.spyOn(database, 'createQueryRunner').mockReturnValueOnce(runner);
+    const rotation = auth.refresh(original.refreshToken);
+    const completion = auth as unknown as {
+      completeOAuthAuthentication: (user: User) => ReturnType<AuthService['login']>;
+    };
+    let linking: ReturnType<AuthService['login']> | undefined;
+    let outcomes: Awaited<ReturnType<AuthService['login']>>[] = [];
+    try {
+      await Promise.race([paused, rotation.then(() => { throw new Error('Rotation did not pause before commit.'); })]);
+      linking = completion.completeOAuthAuthentication(user);
+      // Wait for actual lock contention, not a timing-based guess about SQL.
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        const rows = await database.query(`SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+          AND (query LIKE 'UPDATE "users"%' OR query LIKE 'UPDATE "refresh_sessions"%')`);
+        if (rows.length) break;
+        if (Date.now() > deadline) throw new Error('OAuth did not wait for the pending rotation.');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    } finally {
+      release();
+      runnerSpy.mockRestore();
+      outcomes = await Promise.all([rotation, ...(linking ? [linking] : [])]);
+    }
+    const sessions = database.getRepository(RefreshSession);
+    const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+    const replacement = await sessions.findOneByOrFail({ tokenHash: hash(outcomes[0].refreshToken) });
+    expect(replacement.revokedAt).not.toBeNull();
+    const oauthSession = await sessions.findOneByOrFail({ tokenHash: hash(outcomes[1].refreshToken) });
+    expect(oauthSession.revokedAt).toBeNull();
+    await expect(auth.login(credentials)).rejects.toMatchObject({ statusCode: 401 });
+    await expect(auth.refresh(outcomes[0].refreshToken)).rejects.toMatchObject({ statusCode: 401 });
+  }, 15_000);
 
   it('persists an S256 PKCE state in PostgreSQL and permits exactly one OAuth callback', async () => {
     const config = app.get(ConfigService);
