@@ -161,6 +161,139 @@ class PostgresSecurityIntegrationTests(unittest.IsolatedAsyncioTestCase):
         _, replacement = successful[0]
         self.assertIsNone(await self._refresh(replacement))
 
+    async def test_oauth_revokes_a_refresh_replacement_with_an_uncommitted_rotation(self):
+        user = await self._create_user("oauth-refresh-race@example.com", verified=False)
+        async with SessionLocal() as db:
+            _, original = await AuthService(db, UserRepository(db)).issue_session(user)
+
+        ready, release = asyncio.Event(), asyncio.Event()
+        oauth_started = asyncio.Event()
+        oauth_pid = None
+
+        async def rotate():
+            async with SessionLocal() as db:
+                commit = db.commit
+
+                async def delayed_commit():
+                    ready.set()
+                    await release.wait()
+                    await commit()
+
+                with patch.object(db, "commit", side_effect=delayed_commit):
+                    return await AuthService(db, UserRepository(db)).refresh(original)
+
+        async def link():
+            nonlocal oauth_pid
+            async with SessionLocal() as db:
+                oauth_pid = await db.scalar(text("SELECT pg_backend_pid()"))
+                oauth_started.set()
+                return await AuthService(db, UserRepository(db)).login_oauth("google", SimpleNamespace(
+                    email=user.email, name=user.name, provider_account_id="race-subject",
+                ))
+
+        async def wait_for_block():
+            await oauth_started.wait()
+            async with SessionLocal() as db:
+                while not await db.scalar(text("SELECT cardinality(pg_blocking_pids(:pid)) > 0"), {"pid": oauth_pid}):
+                    await asyncio.sleep(0.01)
+
+        rotation = asyncio.create_task(rotate())
+        linking = None
+        try:
+            await asyncio.wait_for(ready.wait(), 5)
+            linking = asyncio.create_task(link())
+            # OAuth must begin invalidation before the rotation is committed.
+            await asyncio.wait_for(wait_for_block(), 5)
+        finally:
+            release.set()
+            outcomes = await asyncio.gather(rotation, *([linking] if linking else []), return_exceptions=True)
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException):
+                raise outcome
+        _, replacement = outcomes[0]
+        _, oauth_token = outcomes[1]
+        async with SessionLocal() as db:
+            from src.modules.users.model import RefreshToken
+            tokens = (await db.execute(select(RefreshToken).where(RefreshToken.user_id == user.id))).scalars().all()
+            by_hash = {token.token_hash: token for token in tokens}
+            self.assertIsNotNone(by_hash[token_hash(original)].revoked_at)
+            self.assertIsNotNone(by_hash[token_hash(replacement)].revoked_at)
+            self.assertIsNone(by_hash[token_hash(oauth_token)].revoked_at)
+            current = await db.get(User, user.id)
+            self.assertTrue(current.email_verified)
+            self.assertIsNone(current.password_hash)
+        self.assertIsNone(await self._refresh(replacement))
+
+    async def test_oauth_linking_clears_unverified_password_and_prior_refresh_over_http(self):
+        import httpx
+        from main import app
+        from src.core import middleware as middleware_module
+
+        enabled_settings = Settings(**{**oauth.settings.__dict__, "oauth_enabled": True})
+        environment = {
+            "OAUTH_GOOGLE_CLIENT_ID": "postgres-http-client",
+            "OAUTH_GOOGLE_CLIENT_SECRET": "postgres-http-secret",
+            "OAUTH_GOOGLE_AUTHORIZATION_URL": "https://oauth.test/authorize",
+            "OAUTH_GOOGLE_TOKEN_URL": "https://oauth.test/token",
+            "OAUTH_GOOGLE_USERINFO_URL": "https://oauth.test/userinfo",
+            "OAUTH_GOOGLE_REDIRECT_URI": "https://api.test/auth/oauth/google/callback",
+        }
+        with patch.dict(os.environ, environment), patch.object(oauth, "settings", enabled_settings), patch.object(
+            middleware_module,
+            "settings",
+            Settings(**{**middleware_module.settings.__dict__, "rate_limit_enabled": False}),
+        ), patch.object(AuthService, "send_one_time_token", new=AsyncMock()):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://testserver",
+            ) as client:
+                for verified in (False, True):
+                    with self.subTest(verified=verified):
+                        email = f"http-oauth-{verified}@example.com"
+                        password = "password123"
+                        reg = await client.post("/auth/register", json={"email": email, "password": password, "name": "Person"})
+                        self.assertEqual(reg.status_code, 201)
+                        if verified:
+                            async with SessionLocal() as db:
+                                user = await UserRepository(db).get_user_by_email(email)
+                                user.email_verified = True
+                                await UserRepository(db).save(user)
+
+                        logged = await client.post("/auth/login", json={"email": email, "password": password})
+                        self.assertEqual(logged.status_code, 200)
+                        prior_refresh = logged.cookies.get(settings.refresh_cookie_name)
+                        prior_csrf = logged.cookies.get(settings.csrf_cookie_name)
+
+                        start = await client.get("/auth/oauth/google/start", follow_redirects=False)
+                        self.assertEqual(start.status_code, 307)
+                        state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+
+                        def provider(url: str, *, data=None, headers=None):
+                            if url == "https://oauth.test/token":
+                                return {"access_token": "provider-token"}
+                            return {
+                                "sub": f"http-subject-{verified}",
+                                "email": email,
+                                "email_verified": True,
+                                "name": "Person",
+                            }
+
+                        with patch.object(oauth, "_json_request", side_effect=provider):
+                            cb = await client.get("/auth/oauth/google/callback", params={"code": "c1", "state": state})
+                        self.assertEqual(cb.status_code, 303)
+
+                        relogin = await client.post("/auth/login", json={"email": email, "password": password})
+                        self.assertEqual(relogin.status_code, 200 if verified else 401)
+                        refresh = await client.post(
+                            "/auth/refresh",
+                            cookies={
+                                settings.refresh_cookie_name: prior_refresh,
+                                settings.csrf_cookie_name: prior_csrf,
+                            },
+                            headers={"X-CSRF-Token": prior_csrf},
+                        )
+                        self.assertEqual(refresh.status_code, 200 if verified else 401)
+
     async def test_oauth_state_uses_real_postgres_claiming_and_s256_pkce(self):
         enabled_settings = Settings(**{**oauth.settings.__dict__, "oauth_enabled": True})
         provider_calls: list[tuple[str, dict[str, str] | None]] = []
