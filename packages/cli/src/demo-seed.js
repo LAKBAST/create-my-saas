@@ -65,8 +65,8 @@ export async function seedDemo(projectDirectory = '.', { request = fetch } = {})
   const manifest = readManifest(root);
   if (!manifest) throw new Error(`No generated project found at ${root}.`);
   const backendId = manifest.templates.backend?.id;
-  const port = ports[backendId];
-  if (!port) throw new Error('Demo seed requires a FastAPI, NestJS or Fastify backend.');
+  const defaultPort = ports[backendId];
+  if (!defaultPort) throw new Error('Demo seed requires a FastAPI, NestJS or Fastify backend.');
   const envPath = join(root, 'backend', '.env');
   regularFile(envPath);
   if (!existsSync(envPath)) throw new Error('Missing backend/.env. Run create-my-saas setup first.');
@@ -75,6 +75,8 @@ export async function seedDemo(projectDirectory = '.', { request = fetch } = {})
   if (manifest.productModel && env.get('PRODUCT_MODEL') !== manifest.productModel) throw new Error('PRODUCT_MODEL does not match the generated project.');
   if (!localDatabase(env.get('DATABASE_URL') ?? '')) throw new Error('Demo seed requires a local PostgreSQL URL in backend/.env.');
   if (env.get('EMAIL_DELIVERY_URL')) throw new Error('Disable EMAIL_DELIVERY_URL before creating demo accounts.');
+  const port = Number(env.get('PORT') || defaultPort);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Backend PORT must be between 1 and 65535.');
   const origin = `http://127.0.0.1:${port}`;
   let ready;
   try { ready = await request(`${origin}/ready`, { signal: AbortSignal.timeout(3000) }); }

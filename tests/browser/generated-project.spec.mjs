@@ -21,9 +21,12 @@ if (!supportedCombinations.has(`${backend}:${frontend}:${featureKey}`)) {
   throw new Error('Set E2E_BACKEND/E2E_FRONTEND/E2E_FEATURES to a compatible generated project combination. Astro billing requires E2E_FEATURES=billing with FastAPI or NestJS.');
 }
 
-const apiPort = { fastapi: 8000, nestjs: 3001, fastify: 3002 }[backend];
+const apiPort = Number(process.env.E2E_API_PORT ?? { fastapi: 8000, nestjs: 3001, fastify: 3002 }[backend]);
+const frontendPort = Number(process.env.E2E_FRONTEND_PORT ?? 3100);
+const postgresPort = process.env.E2E_POSTGRES_PORT ?? 5432;
+const redisPort = process.env.E2E_REDIS_PORT ?? 6379;
 const apiOrigin = `http://127.0.0.1:${apiPort}`;
-const frontendOrigin = 'http://127.0.0.1:3100';
+const frontendOrigin = `http://127.0.0.1:${frontendPort}`;
 const paths = {
   nextjs: { protected: '/app', login: '/login', register: '/register', forgot: '/forgot-password', reset: '/reset-password' },
   'react-router': { protected: '/app', login: '/login', register: '/register', forgot: '/forgot-password', reset: '/reset-password' },
@@ -40,9 +43,9 @@ const e2eEnvironment = Object.fromEntries(Object.entries({
   NODE_ENV: 'development',
   PORT: String(apiPort),
   DATABASE_URL: backend === 'fastapi'
-    ? 'postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/app'
-    : 'postgresql://postgres:postgres@127.0.0.1:5432/app',
-  REDIS_URL: 'redis://127.0.0.1:6379',
+    ? `postgresql+asyncpg://postgres:postgres@127.0.0.1:${postgresPort}/app`
+    : `postgresql://postgres:postgres@127.0.0.1:${postgresPort}/app`,
+  REDIS_URL: `redis://127.0.0.1:${redisPort}`,
   SECRET_KEY: 'generated-browser-e2e-secret-that-is-long-enough-to-be-safe',
   FRONTEND_URL: frontendOrigin,
   CORS_ORIGINS: frontendOrigin,
@@ -253,8 +256,8 @@ test.beforeAll(async () => {
   await run('pnpm', ['install', '--frozen-lockfile'], { cwd: frontendDirectory });
   await run('pnpm', ['run', 'build'], { cwd: frontendDirectory, env: frontendEnvironment });
   web = frontend === 'astro'
-    ? start('pnpm', ['exec', 'astro', 'dev', '--host', '127.0.0.1', '--port', '3100'], { cwd: frontendDirectory, env: { ...frontendEnvironment, PORT: '3100' } })
-    : start('pnpm', ['run', 'start'], { cwd: frontendDirectory, env: { ...frontendEnvironment, PORT: '3100' } });
+    ? start('pnpm', ['exec', 'astro', 'dev', '--host', '127.0.0.1', '--port', String(frontendPort)], { cwd: frontendDirectory, env: { ...frontendEnvironment, PORT: String(frontendPort) } })
+    : start('pnpm', ['run', 'start'], { cwd: frontendDirectory, env: { ...frontendEnvironment, PORT: String(frontendPort) } });
   await waitFor(`${frontendOrigin}/`, web);
 });
 

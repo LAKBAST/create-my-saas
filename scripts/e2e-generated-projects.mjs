@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,8 +28,10 @@ if (!['individual', 'teams', 'mixed'].includes(productModel) || (backend === 'fa
   throw new Error('Select a compatible --product-model individual|teams|mixed (Fastify supports individual only).');
 }
 
-const apiPort = { fastapi: 8000, nestjs: 3001, fastify: 3002 }[backend];
-const frontendPort = 3100;
+const apiPort = Number(process.env.E2E_API_PORT ?? { fastapi: 8000, nestjs: 3001, fastify: 3002 }[backend]);
+const frontendPort = Number(process.env.E2E_FRONTEND_PORT ?? 3100);
+const postgresPort = process.env.E2E_POSTGRES_PORT ?? 5432;
+const redisPort = process.env.E2E_REDIS_PORT ?? 6379;
 const apiOrigin = `http://127.0.0.1:${apiPort}`;
 const frontendOrigin = `http://127.0.0.1:${frontendPort}`;
 const e2eEnvironment = Object.fromEntries(Object.entries({
@@ -39,9 +41,9 @@ const e2eEnvironment = Object.fromEntries(Object.entries({
   NODE_ENV: 'development',
   PORT: String(apiPort),
   DATABASE_URL: backend === 'fastapi'
-    ? 'postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/app'
-    : 'postgresql://postgres:postgres@127.0.0.1:5432/app',
-  REDIS_URL: 'redis://127.0.0.1:6379',
+    ? `postgresql+asyncpg://postgres:postgres@127.0.0.1:${postgresPort}/app`
+    : `postgresql://postgres:postgres@127.0.0.1:${postgresPort}/app`,
+  REDIS_URL: `redis://127.0.0.1:${redisPort}`,
   SECRET_KEY: 'generated-project-e2e-secret-that-is-long-enough-to-be-safe',
   FRONTEND_URL: frontendOrigin,
   CORS_ORIGINS: frontendOrigin,
@@ -315,6 +317,10 @@ try {
   if (process.argv.includes('--seed-demo')) {
     const cli = join(root, 'packages/cli/bin/create-my-saas.js');
     await run(process.execPath, [cli, 'setup', generatedProject], { cwd: root });
+    const envPath = join(backendDirectory, '.env');
+    const env = await readFile(envPath, 'utf8');
+    await writeFile(envPath, env.replace(/^(PORT|DATABASE_URL|REDIS_URL)=.*\n/gm, '')
+      + `\nPORT=${apiPort}\nDATABASE_URL=${e2eEnvironment.DATABASE_URL}\nREDIS_URL=${e2eEnvironment.REDIS_URL}\n`);
     await run(process.execPath, [cli, 'seed', generatedProject], { cwd: root });
     const demo = await readFile(join(generatedProject, '.env.demo'), 'utf8');
     const password = /^DEMO_PASSWORD=(.+)$/m.exec(demo)?.[1];

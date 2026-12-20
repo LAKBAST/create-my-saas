@@ -7,6 +7,11 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
 
 ## [Unreleased]
 
+### Fixed
+
+- `create-my-saas seed` utiliza el puerto de API configurado en `backend/.env`,
+  lo que permite sembrar cuentas demo con puertos locales alternativos.
+
 ## [1.17.0] - 2026-11-01
 
 ### Added
