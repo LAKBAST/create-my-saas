@@ -65,7 +65,7 @@ You can run one part with `npm run ci:local -- <part>`:
 | Part | Checks |
 | --- | --- |
 | `cli` | Public repository audit, manifests and generator tests. |
-| `generated`, `billing` | Generation, metadata, proxy and Billing extension build. |
+| `generated`, `static-site`, `billing` | Generation, metadata, proxy and Billing extension build. |
 | `fastapi`, `nestjs`, `fastify` | Migrations, PostgreSQL/Redis integration and backend tests; types and lint as in CI. |
 | `astro`, `nextjs`, `react-router` | Types, lint and build as in CI. |
 | `http`, `browser` | All nine generated-project combinations from the workflow, using the HTTP contract or headless Playwright. |
