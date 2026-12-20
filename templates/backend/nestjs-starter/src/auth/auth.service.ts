@@ -4,7 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { createHash, randomBytes } from 'node:crypto';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, MoreThan, Repository } from 'typeorm';
+import { DataSource, IsNull, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
 import { AppError } from '../common/errors/app.error';
 import { UserPublicDto } from '../users/dto/user-public.dto';
 import { User } from '../users/user.entity';
@@ -134,11 +134,17 @@ export class AuthService {
   }
   async resendEmailVerification(user: User): Promise<void> { if (!user.emailVerified) await this.sendOneTimeToken(user, 'email_verification'); }
   oauthProviders(): Array<{ provider: string; configured: boolean }> { return ['google', 'github'].map((provider) => ({ provider, configured: Boolean(this.oauthConfig(provider)) })); }
+  private async pruneExpiredOAuthStates(now: Date): Promise<void> {
+    await this.oauthStates.delete({ expiresAt: LessThanOrEqual(now) });
+  }
+
   async oauthStart(provider: string): Promise<{ authorizationUrl: string }> {
     const config = this.oauthConfig(provider);
     if (!config) throw new AppError('OAUTH_PROVIDER_UNAVAILABLE', 'This OAuth provider is not configured.', 404);
+    const now = new Date();
     const state = this.newOpaqueToken(); const verifier = this.newOpaqueToken();
-    await this.oauthStates.save(this.oauthStates.create({ provider, stateHash: this.hashToken(state), codeVerifier: verifier, usedAt: null, expiresAt: new Date(Date.now() + 10 * 60_000) }));
+    await this.pruneExpiredOAuthStates(now);
+    await this.oauthStates.save(this.oauthStates.create({ provider, stateHash: this.hashToken(state), codeVerifier: verifier, usedAt: null, expiresAt: new Date(now.getTime() + 10 * 60_000) }));
     const challenge = createHash('sha256').update(verifier).digest('base64url');
     const url = new URL(config.authorizationUrl); url.searchParams.set('response_type', 'code'); url.searchParams.set('client_id', config.clientId); url.searchParams.set('redirect_uri', config.redirectUri); url.searchParams.set('scope', config.scopes); url.searchParams.set('state', state); url.searchParams.set('code_challenge', challenge); url.searchParams.set('code_challenge_method', 'S256');
     return { authorizationUrl: url.toString() };
@@ -149,10 +155,14 @@ export class AuthService {
     if (!code) throw new AppError('OAUTH_CALLBACK_INVALID', 'OAuth authorization code is required.', 400);
     const now = new Date();
     const record = await this.oauthStates.findOneBy({ provider, stateHash: this.hashToken(state), usedAt: IsNull(), expiresAt: MoreThan(now) });
-    if (!record) throw new AppError('OAUTH_STATE_INVALID', 'OAuth state is invalid or expired.', 400);
+    if (!record) {
+      await this.pruneExpiredOAuthStates(now);
+      throw new AppError('OAUTH_STATE_INVALID', 'OAuth state is invalid or expired.', 400);
+    }
     // Expiration is part of the conditional claim so a state cannot cross its
     // deadline between lookup and consumption.
     const used = await this.oauthStates.update({ id: record.id, usedAt: IsNull(), expiresAt: MoreThan(now) }, { usedAt: now });
+    await this.pruneExpiredOAuthStates(now);
     if (!used.affected) throw new AppError('OAUTH_STATE_INVALID', 'OAuth state was already used.', 400);
     const profile = await this.exchangeOAuthProfile(provider, code, record.codeVerifier, config);
     const account = await this.oauthAccounts.findOneBy({ provider, providerAccountId: profile.providerAccountId });

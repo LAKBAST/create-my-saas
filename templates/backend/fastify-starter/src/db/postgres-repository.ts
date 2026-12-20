@@ -211,19 +211,25 @@ export class PostgresSessionRepository implements SessionRepository {
   }
 
   async createOAuthState(input: StoredOAuthState): Promise<void> {
-    await this.sql`
-      insert into oauth_states (id, provider, state_hash, code_verifier, expires_at)
-      values (${input.id}, ${input.provider}, ${input.stateHash}, ${input.codeVerifier}, ${input.expiresAt})
-    `;
+    await this.sql.begin(async (transaction) => {
+      await transaction`delete from oauth_states where expires_at <= now()`;
+      await transaction`
+        insert into oauth_states (id, provider, state_hash, code_verifier, expires_at)
+        values (${input.id}, ${input.provider}, ${input.stateHash}, ${input.codeVerifier}, ${input.expiresAt})
+      `;
+    });
   }
 
   async consumeOAuthState(provider: string, stateHash: string): Promise<StoredOAuthState | undefined> {
-    const rows = await this.sql<OAuthStateRow[]>`
-      update oauth_states set used_at = now()
-      where provider = ${provider} and state_hash = ${stateHash} and used_at is null and expires_at > now()
-      returning id, provider, state_hash, code_verifier, expires_at, used_at
-    `;
-    return rows[0] ? oauthState(rows[0]) : undefined;
+    return this.sql.begin(async (transaction) => {
+      const rows = await transaction<OAuthStateRow[]>`
+        update oauth_states set used_at = now()
+        where provider = ${provider} and state_hash = ${stateHash} and used_at is null and expires_at > now()
+        returning id, provider, state_hash, code_verifier, expires_at, used_at
+      `;
+      await transaction`delete from oauth_states where expires_at <= now()`;
+      return rows[0] ? oauthState(rows[0]) : undefined;
+    });
   }
 
   async findOAuthAccount(provider: string, providerAccountId: string): Promise<StoredOAuthAccount | undefined> {

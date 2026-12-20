@@ -5,7 +5,7 @@ import json
 import os
 from base64 import urlsafe_b64encode
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
 from urllib.error import HTTPError, URLError
@@ -15,7 +15,7 @@ from urllib.request import urlopen
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import RedirectResponse
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
@@ -250,6 +250,11 @@ async def oauth_providers():
     return [{"provider": provider, "configured": _provider_config(provider) is not None} for provider in sorted(SUPPORTED_PROVIDERS)]
 
 
+async def _prune_expired_oauth_states(db: AsyncSession, now: datetime) -> None:
+    """Delete expired OAuth PKCE states opportunistically during auth flows."""
+    await db.execute(delete(OAuthState).where(OAuthState.expires_at <= now))
+
+
 @router.get("/{provider}/start")
 async def oauth_start(
     provider: str,
@@ -263,15 +268,17 @@ async def oauth_start(
             status_code=404,
         )
 
+    now = utc_now()
     verifier = token_urlsafe(64)
     challenge = urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state = token_urlsafe(24)
+    await _prune_expired_oauth_states(db, now)
     db.add(
         OAuthState(
             provider=provider,
             state_hash=token_hash(state),
             code_verifier=verifier,
-            expires_at=utc_now() + timedelta(minutes=10),
+            expires_at=now + timedelta(minutes=10),
         )
     )
     await db.commit()
@@ -306,18 +313,20 @@ async def oauth_callback(
             status_code=404,
         )
 
+    now = utc_now()
     result = await db.execute(
         update(OAuthState)
         .where(
             OAuthState.provider == provider,
             OAuthState.state_hash == token_hash(state),
             OAuthState.used_at.is_(None),
-            OAuthState.expires_at > utc_now(),
+            OAuthState.expires_at > now,
         )
-        .values(used_at=utc_now())
+        .values(used_at=now)
         .returning(OAuthState.code_verifier)
     )
     verifier = result.scalar_one_or_none()
+    await _prune_expired_oauth_states(db, now)
     await db.commit()
     if not verifier:
         raise AppError(

@@ -570,3 +570,68 @@ class PostgresSecurityIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(any(c.startswith(f"{settings.csrf_cookie_name}=") and "Max-Age=0" in c for c in cookies))
                     self.assertIsNone(await self._refresh(refresh_a))
                     self.assertIsNone(await self._refresh(refresh_b))
+
+    async def test_expired_oauth_states_are_pruned_while_valid_states_succeed(self):
+        enabled_settings = Settings(**{**oauth.settings.__dict__, "oauth_enabled": True})
+        environment = {
+            "OAUTH_GOOGLE_CLIENT_ID": "postgres-cleanup-client",
+            "OAUTH_GOOGLE_CLIENT_SECRET": "postgres-cleanup-secret",
+            "OAUTH_GOOGLE_AUTHORIZATION_URL": "https://oauth.test/authorize",
+            "OAUTH_GOOGLE_TOKEN_URL": "https://oauth.test/token",
+            "OAUTH_GOOGLE_USERINFO_URL": "https://oauth.test/userinfo",
+            "OAUTH_GOOGLE_REDIRECT_URI": "https://api.test/auth/oauth/google/callback",
+        }
+
+        def provider_response(url: str, *, data=None, headers=None):
+            if url == "https://oauth.test/token":
+                return {"access_token": "provider-access-token"}
+            if url == "https://oauth.test/userinfo":
+                return {"sub": "google-cleanup-1", "email": "cleanup@example.com", "email_verified": True, "name": "Cleanup"}
+            raise AssertionError(f"unexpected OAuth URL: {url}")
+
+        with patch.dict(os.environ, environment), patch.object(oauth, "settings", enabled_settings), patch.object(
+            oauth, "_json_request", side_effect=provider_response
+        ):
+            expired_on_start = "expired-before-start"
+            expired_on_callback = "expired-before-callback"
+            async with SessionLocal() as db:
+                db.add(
+                    OAuthState(
+                        provider="google",
+                        state_hash=token_hash(expired_on_start),
+                        code_verifier="v" * 86,
+                        expires_at=oauth.utc_now() - timedelta(seconds=5),
+                    )
+                )
+                await db.commit()
+                start = await oauth.oauth_start("google", db)
+            valid_state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+
+            async with SessionLocal() as db:
+                self.assertIsNone(
+                    (await db.execute(select(OAuthState).where(OAuthState.state_hash == token_hash(expired_on_start)))).scalar_one_or_none()
+                )
+                self.assertIsNotNone(
+                    (await db.execute(select(OAuthState).where(OAuthState.state_hash == token_hash(valid_state)))).scalar_one_or_none()
+                )
+                db.add(
+                    OAuthState(
+                        provider="google",
+                        state_hash=token_hash(expired_on_callback),
+                        code_verifier="w" * 86,
+                        expires_at=oauth.utc_now() - timedelta(seconds=5),
+                    )
+                )
+                await db.commit()
+
+            async with SessionLocal() as db:
+                with self.assertRaises(AppError) as expired:
+                    await oauth.oauth_callback("google", "code-expired", expired_on_callback, db, UserRepository(db))
+                self.assertEqual(expired.exception.code, "OAUTH_STATE_INVALID")
+
+            async with SessionLocal() as db:
+                self.assertIsNone(
+                    (await db.execute(select(OAuthState).where(OAuthState.state_hash == token_hash(expired_on_callback)))).scalar_one_or_none()
+                )
+                response = await oauth.oauth_callback("google", "code-valid", valid_state, db, UserRepository(db))
+                self.assertEqual(response.status_code, 303)
