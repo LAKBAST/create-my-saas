@@ -13,7 +13,7 @@ const sourceFiles = files.filter((file) => !file.endsWith('.md'));
 const full = process.argv.includes('--full') || sourceFiles.some((file) => [
   'packages/cli/src/generator.js', 'packages/cli/src/cli.js', 'packages/cli/src/demo-seed.js',
   'templates/shared/api-contract.ts',
-  'scripts/e2e-generated-projects.mjs', '.github/workflows/verify-product-models.yml',
+  'scripts/ci-local.sh', 'scripts/e2e-generated-projects.mjs', '.github/workflows/verify-product-models.yml',
   '.github/scripts/affected-product-models.mjs',
 ].includes(file));
 const selected = combinations.filter((entry) => full || sourceFiles.some((file) =>
