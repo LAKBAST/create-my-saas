@@ -175,3 +175,40 @@ class RedisFailureContractTests(unittest.TestCase):
             response = client.get("/limited")
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json()["error"]["code"], "RATE_LIMIT_UNAVAILABLE")
+
+
+class InMemoryRateLimitTests(unittest.TestCase):
+    def test_purges_expired_entries_after_window_and_enforces_limit(self):
+        now = 100.0
+        middleware = RateLimitMiddleware(FastAPI())
+        with patch.object(middleware_module, "monotonic", side_effect=lambda: now):
+            self.assertFalse(middleware._is_local_rate_limited("ip:short", 1, 10))
+            self.assertTrue(middleware._is_local_rate_limited("ip:short", 1, 10))
+            self.assertFalse(middleware._is_local_rate_limited("ip:long", 1, 60))
+            self.assertEqual(set(middleware.requests.keys()), {"ip:short", "ip:long"})
+
+            now = 111.0
+            self.assertFalse(middleware._is_local_rate_limited("ip:other", 1, 10))
+            self.assertNotIn("ip:short", middleware.requests)
+            self.assertIn("ip:long", middleware.requests)
+            self.assertIn("ip:other", middleware.requests)
+
+            self.assertFalse(middleware._is_local_rate_limited("ip:short", 1, 10))
+            self.assertTrue(middleware._is_local_rate_limited("ip:short", 1, 10))
+
+    def test_caps_in_memory_entries_with_lru_eviction(self):
+        now = 100.0
+        middleware = RateLimitMiddleware(FastAPI(), max_memory_buckets=3)
+        with patch.object(middleware_module, "monotonic", side_effect=lambda: now):
+            self.assertFalse(middleware._is_local_rate_limited("k1", 5, 60))
+            self.assertFalse(middleware._is_local_rate_limited("k2", 5, 60))
+            self.assertFalse(middleware._is_local_rate_limited("k3", 5, 60))
+            self.assertFalse(middleware._is_local_rate_limited("k1", 5, 60))
+            self.assertFalse(middleware._is_local_rate_limited("k4", 5, 60))
+            self.assertEqual(list(middleware.requests.keys()), ["k3", "k1", "k4"])
+
+        default_middleware = RateLimitMiddleware(FastAPI())
+        with patch.object(middleware_module, "monotonic", side_effect=lambda: now):
+            for index in range(10_050):
+                default_middleware._is_local_rate_limited(f"ip:{index}", 5, 60)
+            self.assertEqual(len(default_middleware.requests), 10_000)

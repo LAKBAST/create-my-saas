@@ -1,7 +1,7 @@
 import { createClient, type RedisClientType } from 'redis';
 import type { Config } from './config.js';
 
-type Bucket = number[];
+type Bucket = { timestamps: number[]; expiresAt: number };
 type RateLimitPolicy = { limit: number; windowSeconds: number };
 export type RateLimitResult = 'allowed' | 'limited' | 'unavailable';
 const incrementScript = "local count = redis.call('INCR', KEYS[1]); if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end; return count";
@@ -11,14 +11,19 @@ const within = <T>(operation: Promise<T>, timeoutMs: number): Promise<T> => new 
 });
 const redisCommandTimeoutMs = 300;
 const redisConnectTimeoutMs = 1_000;
+const maxMemoryBuckets = 10_000;
 
 /** A shared node-redis connection backs all instances; memory is development/test fallback only. */
 export class RateLimiter {
   private readonly buckets = new Map<string, Bucket>();
+  private nextExpirationAt = Number.POSITIVE_INFINITY;
   private client?: RedisClientType;
   private connecting?: Promise<RedisClientType | undefined>;
   private retryAfter = 0;
-  constructor(private readonly config: Config) {}
+  constructor(
+    private readonly config: Config,
+    private readonly maxEntries = maxMemoryBuckets,
+  ) {}
 
   async consume(key: string, policy?: RateLimitPolicy): Promise<RateLimitResult> {
     if (!this.config.RATE_LIMIT_ENABLED) return 'allowed';
@@ -44,12 +49,48 @@ export class RateLimiter {
     if (client?.isOpen) await client.close();
   }
 
+  private purgeExpiredBuckets(now: number): void {
+    let earliest = Number.POSITIVE_INFINITY;
+    for (const [entryKey, bucket] of this.buckets.entries()) {
+      if (bucket.expiresAt <= now) this.buckets.delete(entryKey);
+      else if (bucket.expiresAt < earliest) earliest = bucket.expiresAt;
+    }
+    this.nextExpirationAt = earliest;
+  }
+
   private consumeMemory(key: string, limit: number, seconds: number): RateLimitResult {
-    const now = Date.now(); const cutoff = now - seconds * 1_000;
-    const bucket = this.buckets.get(key) ?? [];
-    while (bucket[0] !== undefined && bucket[0] <= cutoff) bucket.shift();
-    if (bucket.length >= limit) return 'limited';
-    bucket.push(now); this.buckets.set(key, bucket); return 'allowed';
+    const now = Date.now();
+    if (now >= this.nextExpirationAt) this.purgeExpiredBuckets(now);
+
+    const cutoff = now - seconds * 1_000;
+    const existing = this.buckets.get(key);
+    const bucket = existing ?? { timestamps: [], expiresAt: now + seconds * 1_000 };
+    while (bucket.timestamps[0] !== undefined && bucket.timestamps[0] <= cutoff) bucket.timestamps.shift();
+
+    if (limit <= 0) {
+      if (existing) this.buckets.delete(key);
+      return 'limited';
+    }
+    if (bucket.timestamps.length >= limit) {
+      this.buckets.delete(key);
+      this.buckets.set(key, bucket);
+      return 'limited';
+    }
+    if (!existing) {
+      while (this.buckets.size >= this.maxEntries) {
+        const oldestKey = this.buckets.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.buckets.delete(oldestKey);
+      }
+    } else {
+      this.buckets.delete(key);
+    }
+
+    bucket.timestamps.push(now);
+    bucket.expiresAt = now + seconds * 1_000;
+    this.buckets.set(key, bucket);
+    if (bucket.expiresAt < this.nextExpirationAt) this.nextExpirationAt = bucket.expiresAt;
+    return 'allowed';
   }
 
   private async consumeRedis(key: string, limit: number, seconds: number): Promise<boolean | undefined> {
