@@ -42,27 +42,53 @@ La CI lo comprueba con `npm run audit:public`.
 ## Preparar el entorno
 
 1. Haz un fork y clónalo.
-2. Instala Node.js 24. Las comprobaciones de la raíz no necesitan instalar
-   dependencias.
+2. Instala Node.js 24. La parte `cli` no necesita instalar dependencias.
 3. Para trabajar en una plantilla, sigue el README de su carpeta: cada starter
    tiene sus propias dependencias, su gestor de paquetes y sus comprobaciones.
 
 ## Comprobaciones antes del PR
 
-Desde la raíz, las mismas que ejecuta siempre la CI:
+Desde la raíz, ejecuta la verificación completa de CI (incluida la matriz que
+los workflows remotos seleccionan según los cambios):
 
 ```sh
-npm run audit:public
-npm run validate:templates
-npm test
+npm run ci:local
 ```
 
-En Windows, dos pruebas que crean enlaces simbólicos pueden fallar con `EPERM`
-si el usuario no tiene permiso para crearlos; pasan en Linux y en la CI.
+Necesitas Bash, Node.js 24, pnpm 11, Python 3.13 (gestionado por uv si es
+necesario), uv y Docker en funcionamiento. Para Playwright, instala previamente
+las dependencias del sistema (`pnpm install --frozen-lockfile` y
+`pnpm exec playwright install-deps chromium` en Linux). El script instala las
+dependencias bloqueadas y Chromium. La primera ejecución necesita conexión a
+los registros de paquetes y de imágenes.
 
-Si tocas una plantilla, ejecuta también la verificación de su README. Los E2E de
-proyectos generados se describen en [desarrollo y comprobaciones](./docs/development.md);
-la CI los lanza solo para las plantillas afectadas por el cambio.
+Puedes comprobar solo una parte con `npm run ci:local -- <parte>`:
+
+| Parte | Comprobaciones |
+| --- | --- |
+| `cli` | Auditoría pública, manifiestos y pruebas del generador. |
+| `generated`, `billing` | Generación, metadatos, proxy y compilación de la extensión Billing. |
+| `fastapi`, `nestjs`, `fastify` | Migraciones, integración PostgreSQL/Redis y pruebas de cada backend; tipos y lint según la CI. |
+| `astro`, `nextjs`, `react-router` | Tipos, lint y compilación según la CI. |
+| `http`, `browser` | Las nueve combinaciones de proyectos generados del workflow, con contrato HTTP o Playwright headless. |
+| `models` | Cuatro contratos de modelos de producto y sus cuentas de demo. |
+| `docs`, `package` | Compilación de la web documental e inspección del paquete con `npm pack --dry-run`. |
+
+Por ejemplo, `npm run ci:local -- fastapi` verifica FastAPI sin instalar los
+frontends. Las matrices se obtienen de `.github/scripts/affected-jobs.mjs` y
+`.github/scripts/affected-product-models.mjs`. Cada trabajo con integración
+recibe contenedores PostgreSQL y Redis nuevos, con puertos asignados por Docker
+en loopback. Se eliminan al terminar, incluso ante error o interrupción, junto
+con las imágenes descargadas por el script. Las imágenes preexistentes y las
+cachés de dependencias se conservan. Playwright se ejecuta sin abrir ventanas ni
+generar capturas, vídeos o trazas. El comando devuelve un código distinto de
+cero si falla alguna comprobación y muestra el tiempo transcurrido.
+
+En Windows, usa WSL con Docker disponible. Dos pruebas de la CLI que crean
+symlinks pueden fallar con `EPERM` en Windows nativo.
+
+Consulta [desarrollo y comprobaciones](./docs/development.md) para más detalles
+sobre la matriz de proyectos generados.
 
 ## Ramas, commits y pull requests
 

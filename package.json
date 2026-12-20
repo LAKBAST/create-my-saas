@@ -48,7 +48,8 @@
     "test:e2e:generated": "node scripts/e2e-generated-projects.mjs --backend fastapi --frontend nextjs",
     "audit:public": "node scripts/audit-public-repository.mjs",
     "validate:templates": "node scripts/validate-template-manifests.mjs && node scripts/validate-extension-manifests.mjs",
-    "validate:extensions": "node scripts/validate-extension-manifests.mjs"
+    "validate:extensions": "node scripts/validate-extension-manifests.mjs",
+    "ci:local": "bash scripts/ci-local.sh"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0"

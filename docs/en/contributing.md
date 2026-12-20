@@ -41,26 +41,52 @@ CI checks this with `npm run audit:public`.
 ## Setting up your environment
 
 1. Fork the repository and clone it.
-2. Install Node.js 24. The root checks do not need any dependencies installed.
+2. Install Node.js 24. The `cli` checks do not need any dependencies installed.
 3. To work on a template, follow the README in its folder: each starter has its
    own dependencies, package manager and checks.
 
 ## Checks before the PR
 
-From the root, the same checks CI always runs:
+From the root, run the full CI verification, including the matrix that the
+remote workflows select according to changed files:
 
 ```sh
-npm run audit:public
-npm run validate:templates
-npm test
+npm run ci:local
 ```
 
-On Windows, two tests that create symbolic links may fail with `EPERM` if your
-user is not allowed to create them; they pass on Linux and in CI.
+You need Bash, Node.js 24, pnpm 11, Python 3.13 (managed by uv if necessary),
+uv and running Docker. For Playwright, install the system dependencies first
+(`pnpm install --frozen-lockfile` and `pnpm exec playwright install-deps chromium`
+on Linux). The script installs locked dependencies and Chromium. The first run
+requires access to package and image registries.
 
-If you touch a template, also run the checks in its README. The E2E tests for
-generated projects are described in [development and checks](./development.md);
-CI runs them only for the templates affected by the change.
+You can run one part with `npm run ci:local -- <part>`:
+
+| Part | Checks |
+| --- | --- |
+| `cli` | Public repository audit, manifests and generator tests. |
+| `generated`, `billing` | Generation, metadata, proxy and Billing extension build. |
+| `fastapi`, `nestjs`, `fastify` | Migrations, PostgreSQL/Redis integration and backend tests; types and lint as in CI. |
+| `astro`, `nextjs`, `react-router` | Types, lint and build as in CI. |
+| `http`, `browser` | All nine generated-project combinations from the workflow, using the HTTP contract or headless Playwright. |
+| `models` | Four product-model contracts and their demo accounts. |
+| `docs`, `package` | Documentation website build and package inspection with `npm pack --dry-run`. |
+
+For example, `npm run ci:local -- fastapi` checks FastAPI without installing
+frontends. The matrices come from `.github/scripts/affected-jobs.mjs` and
+`.github/scripts/affected-product-models.mjs`. Each integration job gets fresh
+PostgreSQL and Redis containers, with Docker-assigned loopback ports. They are
+removed on exit, including on failure or interruption, together with images
+pulled by the script. Existing images and dependency caches are preserved.
+Playwright runs without opening windows or producing screenshots, videos or
+traces. The command returns a nonzero exit code when a check fails and prints
+its elapsed time.
+
+On Windows, use WSL with Docker available. Two CLI tests that create symlinks
+may fail with `EPERM` on native Windows.
+
+See [development and checks](./development.md) for more about the
+generated-project matrix.
 
 ## Branches, commits and pull requests
 
