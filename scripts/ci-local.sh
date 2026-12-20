@@ -6,7 +6,7 @@ usage() {
   cat <<'HELP'
 Uso: npm run ci:local -- [parte]
 Sin argumento (all): toda la verificación de CI, sin publicar.
-Partes: cli, generated, billing, fastapi, nestjs, fastify, astro,
+Partes: cli, generated, static-site, billing, fastapi, nestjs, fastify, astro,
         nextjs, react-router, http, browser, models, docs, package
 HELP
 }
@@ -14,13 +14,15 @@ HELP
 section=${1:-all}
 case "$section" in
   --help|-h) usage; exit 0 ;;
-  all|cli|generated|billing|fastapi|nestjs|fastify|astro|nextjs|react-router|http|browser|models|docs|package) ;;
+  all|cli|generated|static-site|billing|fastapi|nestjs|fastify|astro|nextjs|react-router|http|browser|models|docs|package) ;;
   *) usage >&2; exit 2 ;;
 esac
 if (( $# > 1 )); then usage >&2; exit 2; fi
 
 export CI=true
-export CI_LOCAL=1
+if [[ ${GITHUB_ACTIONS:-} != true ]]; then
+  export CI_LOCAL=1
+fi
 started=$SECONDS
 scratch=$(mktemp -d)
 postgres_container="create-my-saas-ci-${scratch##*/}-postgres"
@@ -48,7 +50,7 @@ remove_services() {
 cleanup() {
   local status=$?
   remove_services || status=1
-  if (( ${#new_images[@]} )); then
+  if [[ ${GITHUB_ACTIONS:-} != true ]] && (( ${#new_images[@]} )); then
     docker image rm "${new_images[@]}" >/dev/null || status=1
   fi
   rm -rf "$scratch"
@@ -82,7 +84,9 @@ start_services() {
   for image in "$postgres_image" "$redis_image"; do
     if ! docker image inspect "$image" >/dev/null 2>&1; then
       docker pull "$image"
-      new_images+=("$image")
+      if [[ ${GITHUB_ACTIONS:-} != true ]]; then
+        new_images+=("$image")
+      fi
     fi
   done
   services_started=true
@@ -126,6 +130,33 @@ JS
   rm "$scratch/matrix"
 }
 
+filter_matrix_rows() {
+  local backend frontend feature model port matched=0
+  local has_feature_filter=false expected_feature=-
+  if [[ ${CI_LOCAL_FEATURE+x} == x ]]; then
+    has_feature_filter=true
+    expected_feature=${CI_LOCAL_FEATURE}
+    if [[ -z $expected_feature || $expected_feature == none ]]; then
+      expected_feature=-
+    fi
+  fi
+  while read -r backend frontend feature model port; do
+    [[ -n $backend ]] || continue
+    [[ -z ${CI_LOCAL_BACKEND:-} || $backend == "$CI_LOCAL_BACKEND" ]] || continue
+    [[ -z ${CI_LOCAL_FRONTEND:-} || $frontend == "$CI_LOCAL_FRONTEND" ]] || continue
+    if [[ $has_feature_filter == true && $feature != "$expected_feature" ]]; then
+      continue
+    fi
+    [[ -z ${CI_LOCAL_PRODUCT_MODEL:-} || $model == "$CI_LOCAL_PRODUCT_MODEL" ]] || continue
+    printf '%s %s %s %s %s\n' "$backend" "$frontend" "$feature" "$model" "$port"
+    matched=1
+  done
+  if (( !matched )); then
+    echo "Ninguna fila de la matriz coincide con los filtros." >&2
+    return 1
+  fi
+}
+
 cli() {
   npm run audit:public
   npm run validate:templates
@@ -140,14 +171,17 @@ generate() {
 
 generated() {
   local rows backend frontend feature model port project
-  rows=$(matrix affected-jobs generated_projects)
+  rows=$(matrix affected-jobs generated_projects | filter_matrix_rows)
   while read -r backend frontend feature model port; do
     project="$scratch/$backend-$frontend"
     generate "$project" "$backend" "$frontend"
     test -f "$project/.create-my-saas.json"
     grep -Fx "API_PROXY_TARGET=http://localhost:$port" "$project/frontend/.env.example"
   done <<< "$rows"
-  project="$scratch/astro-fastapi-site"
+}
+
+static_site() {
+  local project="$scratch/astro-fastapi-site"
   generate "$project" fastapi astro
   test -f "$project/.create-my-saas.json"
   grep -Fx 'PUBLIC_SITE_URL=https://example.com' "$project/frontend/.env.example"
@@ -233,13 +267,15 @@ e2e() {
   local kind=$1 rows backend frontend feature model port
   local args=()
   require pnpm
-  require uv
   if [[ $kind == models ]]; then
-    rows=$(matrix affected-product-models matrix)
+    rows=$(matrix affected-product-models matrix | filter_matrix_rows)
   else
-    rows=$(matrix affected-jobs generated_e2e)
+    rows=$(matrix affected-jobs generated_e2e | filter_matrix_rows)
   fi
-  if [[ $kind == browser ]]; then
+  if grep -q '^fastapi ' <<< "$rows"; then
+    require uv
+  fi
+  if [[ $kind == browser && ${GITHUB_ACTIONS:-} != true ]]; then
     pnpm install --frozen-lockfile
     pnpm exec playwright install chromium
   fi
@@ -266,6 +302,7 @@ run_part() {
   echo "=== $1 ==="
   case "$1" in
     cli|generated|billing) "$1" ;;
+    static-site) static_site ;;
     fastapi|nestjs|fastify) backend_checks "$1" ;;
     astro|nextjs|react-router) frontend_checks "$1" ;;
     http|browser|models) e2e "$1" ;;
@@ -275,7 +312,7 @@ run_part() {
 }
 
 if [[ $section == all ]]; then
-  for part in cli generated billing fastapi nestjs fastify astro nextjs react-router http browser models docs package; do
+  for part in cli generated static-site billing fastapi nestjs fastify astro nextjs react-router http browser models docs package; do
     run_part "$part"
   done
 else

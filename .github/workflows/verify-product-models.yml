@@ -10,6 +10,7 @@ on:
       - 'packages/cli/src/cli.js'
       - 'packages/cli/src/demo-seed.js'
       - 'packages/cli/src/generator.js'
+      - 'scripts/ci-local.sh'
       - 'scripts/e2e-generated-projects.mjs'
       - '.github/scripts/affected-product-models.mjs'
       - '.github/workflows/verify-product-models.yml'
@@ -23,6 +24,7 @@ on:
       - 'packages/cli/src/cli.js'
       - 'packages/cli/src/demo-seed.js'
       - 'packages/cli/src/generator.js'
+      - 'scripts/ci-local.sh'
       - 'scripts/e2e-generated-projects.mjs'
       - '.github/scripts/affected-product-models.mjs'
       - '.github/workflows/verify-product-models.yml'
@@ -65,29 +67,6 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.select.outputs.matrix) }}
     name: ${{ matrix.backend }} + ${{ matrix.frontend }} (${{ matrix.product_model }})
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: app
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d app"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -106,9 +85,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: templates/backend/fastapi-starter/uv.lock
       - name: Exercise the selected generated project
-        run: >-
-          node scripts/e2e-generated-projects.mjs
-          --backend "${{ matrix.backend }}" --frontend "${{ matrix.frontend }}"
-          --product-model "${{ matrix.product_model }}"
-          ${{ matrix.feature && format('--feature {0}', matrix.feature) || '' }}
-          --seed-demo
+        run: bash scripts/ci-local.sh models
+        env:
+          CI_LOCAL_BACKEND: ${{ matrix.backend }}
+          CI_LOCAL_FRONTEND: ${{ matrix.frontend }}
+          CI_LOCAL_FEATURE: ${{ matrix.feature || 'none' }}
+          CI_LOCAL_PRODUCT_MODEL: ${{ matrix.product_model }}

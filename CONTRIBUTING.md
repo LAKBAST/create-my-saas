@@ -67,7 +67,7 @@ Puedes comprobar solo una parte con `npm run ci:local -- <parte>`:
 | Parte | Comprobaciones |
 | --- | --- |
 | `cli` | Auditoría pública, manifiestos y pruebas del generador. |
-| `generated`, `billing` | Generación, metadatos, proxy y compilación de la extensión Billing. |
+| `generated`, `static-site`, `billing` | Generación, metadatos, proxy y compilación de la extensión Billing. |
 | `fastapi`, `nestjs`, `fastify` | Migraciones, integración PostgreSQL/Redis y pruebas de cada backend; tipos y lint según la CI. |
 | `astro`, `nextjs`, `react-router` | Tipos, lint y compilación según la CI. |
 | `http`, `browser` | Las nueve combinaciones de proyectos generados del workflow, con contrato HTTP o Playwright headless. |

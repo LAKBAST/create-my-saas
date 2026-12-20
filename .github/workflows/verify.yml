@@ -84,12 +84,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Audit public repository boundary
-        run: npm run audit:public
-      - name: Validate Community manifests
-        run: npm run validate:templates
-      - name: Run generator tests
-        run: node --test packages/cli/test/*.test.js
+      - name: Run Generator CLI checks
+        run: bash scripts/ci-local.sh cli
 
   generated-projects:
     name: Generated ${{ matrix.backend }} and ${{ matrix.frontend }} starter
@@ -106,16 +102,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Generate selected combination
-        run: >-
-          node packages/cli/bin/create-my-saas.js
-          "$RUNNER_TEMP/${{ matrix.backend }}-${{ matrix.frontend }}"
-          --backend "${{ matrix.backend }}" --frontend "${{ matrix.frontend }}"
-      - name: Verify generated metadata and proxy target
-        run: |
-          project="$RUNNER_TEMP/${{ matrix.backend }}-${{ matrix.frontend }}"
-          test -f "$project/.create-my-saas.json"
-          grep -Fx "API_PROXY_TARGET=http://localhost:${{ matrix.api_port }}" "$project/frontend/.env.example"
+      - name: Verify generated starter combination
+        run: bash scripts/ci-local.sh generated
+        env:
+          CI_LOCAL_BACKEND: ${{ matrix.backend }}
+          CI_LOCAL_FRONTEND: ${{ matrix.frontend }}
 
   generated-static-site:
     name: Generated Astro site and FastAPI API
@@ -127,17 +118,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Generate Astro frontend with a compatible API
-        run: >-
-          node packages/cli/bin/create-my-saas.js
-          "$RUNNER_TEMP/astro-fastapi-site" --backend fastapi --frontend astro
-      - name: Verify generated Astro project configuration
-        run: |
-          project="$RUNNER_TEMP/astro-fastapi-site"
-          test -f "$project/.create-my-saas.json"
-          grep -Fx "PUBLIC_SITE_URL=https://example.com" "$project/frontend/.env.example"
-          test -f "$project/frontend/src/pages/index.astro"
-          test -f "$project/backend/main.py"
+      - name: Verify generated Astro site and FastAPI API
+        run: bash scripts/ci-local.sh static-site
 
   generated-billing-extension:
     name: Generated Astro Billing extension
@@ -161,20 +143,8 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-v1-${{ runner.os }}-fastapi-astro-${{ hashFiles('templates/frontend/astro-starter/pnpm-lock.yaml', 'pnpm-lock.yaml') }}
           restore-keys: pnpm-store-v1-${{ runner.os }}-fastapi-astro-
-      - name: Generate FastAPI and Astro with Community Billing
-        run: >-
-          node packages/cli/bin/create-my-saas.js
-          "$RUNNER_TEMP/astro-billing" --backend fastapi --frontend astro --feature billing
-      - name: Build the generated Billing frontend
-        run: |
-          project="$RUNNER_TEMP/astro-billing"
-          test -f "$project/frontend/src/pages/billing/index.astro"
-          grep -Fx 'PUBLIC_POSTHOG_KEY=' "$project/frontend/.env.example"
-          grep -F '"id": "community:astro-billing"' "$project/.create-my-saas.json"
-          cd "$project/frontend"
-          pnpm install --frozen-lockfile
-          pnpm run check
-          pnpm run build
+      - name: Verify generated Astro Billing extension
+        run: bash scripts/ci-local.sh billing
 
   generated-project-e2e:
     name: Generated ${{ matrix.backend }} + ${{ matrix.frontend }}${{ matrix.features && format(' + {0}', matrix.features) || '' }} HTTP contract E2E
@@ -186,29 +156,6 @@ jobs:
       matrix:
         # The combinations are defined in .github/scripts/affected-jobs.mjs.
         include: ${{ fromJSON(needs.changes.outputs.generated_e2e) }}
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: app
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d app"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -242,10 +189,11 @@ jobs:
           prune-cache: false
           cache-suffix: wheels
       - name: Generate, install, boot, and exercise the HTTP contract
-        run: >-
-          node scripts/e2e-generated-projects.mjs
-          --backend "${{ matrix.backend }}" --frontend "${{ matrix.frontend }}"
-          ${{ matrix.features && format('--feature {0}', matrix.features) || '' }}
+        run: bash scripts/ci-local.sh http
+        env:
+          CI_LOCAL_BACKEND: ${{ matrix.backend }}
+          CI_LOCAL_FRONTEND: ${{ matrix.frontend }}
+          CI_LOCAL_FEATURE: ${{ matrix.features || 'none' }}
 
   generated-project-browser-e2e:
     name: Generated ${{ matrix.backend }} + ${{ matrix.frontend }}${{ matrix.features && format(' + {0}', matrix.features) || '' }} Playwright E2E
@@ -257,29 +205,6 @@ jobs:
       matrix:
         # The combinations are defined in .github/scripts/affected-jobs.mjs.
         include: ${{ fromJSON(needs.changes.outputs.generated_e2e) }}
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: app
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d app"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -331,11 +256,11 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium
       - name: Exercise the generated project in Chromium
-        run: pnpm run test:e2e:browser
+        run: bash scripts/ci-local.sh browser
         env:
-          E2E_BACKEND: ${{ matrix.backend }}
-          E2E_FRONTEND: ${{ matrix.frontend }}
-          E2E_FEATURES: ${{ matrix.features || '' }}
+          CI_LOCAL_BACKEND: ${{ matrix.backend }}
+          CI_LOCAL_FRONTEND: ${{ matrix.frontend }}
+          CI_LOCAL_FEATURE: ${{ matrix.features || 'none' }}
       - name: Upload Playwright diagnostics
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -352,38 +277,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.nestjs == 'true'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: templates/backend/nestjs-starter
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: nestjs_starter
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d nestjs_starter"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nestjs_starter
-      SECRET_KEY: ci-only-secret-that-is-long-enough-for-validation
-      POSTGRES_INTEGRATION_TESTS: "1"
-      REDIS_URL: redis://localhost:6379
-      REDIS_INTEGRATION_TESTS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -401,50 +294,14 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-v1-${{ runner.os }}-nestjs-starter-${{ hashFiles('templates/backend/nestjs-starter/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-v1-${{ runner.os }}-nestjs-starter-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec tsc --noEmit -p tsconfig.json
-      - run: pnpm run lint
-      - run: node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand
-      - run: pnpm run migration:run
-      - run: node --experimental-vm-modules node_modules/jest/bin/jest.js --config ./test/jest-e2e.json --runInBand
+      - name: Run NestJS starter checks
+        run: bash scripts/ci-local.sh nestjs
 
   fastapi:
     name: FastAPI starter
     needs: changes
     if: needs.changes.outputs.fastapi == 'true'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: templates/backend/fastapi-starter
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: app
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d app"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/app
-      SECRET_KEY: ci-only-secret-that-is-long-enough-for-validation
-      POSTGRES_INTEGRATION_TESTS: "1"
-      REDIS_URL: redis://localhost:6379
-      REDIS_INTEGRATION_TESTS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -458,18 +315,14 @@ jobs:
           # leaves an almost empty cache, since every dependency ships a wheel.
           prune-cache: false
           cache-suffix: wheels
-      - run: uv sync --locked
-      - run: uv run alembic upgrade heads
-      - run: uv run python -m unittest discover -s tests
+      - name: Run FastAPI starter checks
+        run: bash scripts/ci-local.sh fastapi
 
   nextjs:
     name: Next.js starter
     needs: changes
     if: needs.changes.outputs.nextjs == 'true'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: templates/frontend/nextjs-starter
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -487,18 +340,14 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-v1-${{ runner.os }}-nextjs-starter-${{ hashFiles('templates/frontend/nextjs-starter/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-v1-${{ runner.os }}-nextjs-starter-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run lint
-      - run: pnpm run build
+      - name: Run Next.js starter checks
+        run: bash scripts/ci-local.sh nextjs
 
   react-router:
     name: React Router starter
     needs: changes
     if: needs.changes.outputs.react_router == 'true'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: templates/frontend/react-router-starter
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -516,18 +365,14 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-v1-${{ runner.os }}-react-router-starter-${{ hashFiles('templates/frontend/react-router-starter/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-v1-${{ runner.os }}-react-router-starter-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run typecheck
-      - run: pnpm run build
+      - name: Run React Router starter checks
+        run: bash scripts/ci-local.sh react-router
 
   astro:
     name: Astro starter
     needs: changes
     if: needs.changes.outputs.astro == 'true'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: templates/frontend/astro-starter
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -545,48 +390,14 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-v1-${{ runner.os }}-astro-starter-${{ hashFiles('templates/frontend/astro-starter/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-v1-${{ runner.os }}-astro-starter-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run check
-      - run: pnpm run build
+      - name: Run Astro starter checks
+        run: bash scripts/ci-local.sh astro
 
   fastify:
     name: Fastify starter
     needs: changes
     if: needs.changes.outputs.fastify == 'true'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: templates/backend/fastify-starter
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: fastify_starter
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d fastify_starter"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/fastify_starter
-      FRONTEND_URL: http://localhost:3000
-      CORS_ORIGINS: http://localhost:3000
-      SECRET_KEY: ci-only-secret-that-is-long-enough-for-validation
-      REDIS_URL: redis://localhost:6379
-      REDIS_INTEGRATION_TESTS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -604,7 +415,5 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-v1-${{ runner.os }}-fastify-starter-${{ hashFiles('templates/backend/fastify-starter/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-v1-${{ runner.os }}-fastify-starter-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run typecheck
-      - run: pnpm run db:migrate
-      - run: pnpm run test
+      - name: Run Fastify starter checks
+        run: bash scripts/ci-local.sh fastify
