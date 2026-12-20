@@ -541,9 +541,19 @@ describe('AppController (e2e)', () => {
     });
     await expect(auth.oauthCallback('github', expiredState, 'expired-code')).rejects.toMatchObject({ code: 'OAUTH_STATE_INVALID' });
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(await database.getRepository(OAuthState).countBy({
+      stateHash: createHash('sha256').update(expiredState).digest('hex'),
+    })).toBe(0);
+
+    const expiredOnStartHash = createHash('sha256').update('expired-before-start').digest('hex');
+    await database.getRepository(OAuthState).save({
+      id: randomUUID(), provider: 'github', stateHash: expiredOnStartHash,
+      codeVerifier: 'u'.repeat(86), expiresAt: new Date(Date.now() - 5_000), usedAt: null,
+    });
 
     const [first, second] = await Promise.all([auth.oauthStart('github'), auth.oauthStart('github')]);
     const states = [first, second].map(({ authorizationUrl }) => new URL(authorizationUrl).searchParams.get('state')!);
+    expect(await database.getRepository(OAuthState).countBy({ stateHash: expiredOnStartHash })).toBe(0);
     const originalFindByEmail = users.findByEmail.bind(users);
     let pendingReads = 0;
     let releaseReads!: () => void;

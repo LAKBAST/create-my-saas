@@ -11,11 +11,13 @@ const within = <T>(operation: Promise<T>, timeoutMs: number): Promise<T> => new 
 });
 const redisCommandTimeoutMs = 300;
 const redisConnectTimeoutMs = 1_000;
+const maxMemoryBuckets = 10_000;
 
 /** A shared node-redis connection backs all instances; memory is development/test fallback only. */
 @Injectable()
 export class RateLimitService implements OnModuleDestroy {
   private readonly buckets = new Map<string, Bucket>();
+  private nextExpirationAt = Number.POSITIVE_INFINITY;
   private client?: RedisClientType;
   private connecting?: Promise<RedisClientType | undefined>;
   private retryAfter = 0;
@@ -45,12 +47,40 @@ export class RateLimitService implements OnModuleDestroy {
     if (client?.isOpen) await client.close();
   }
 
+  private purgeExpiredBuckets(now: number): void {
+    let earliest = Number.POSITIVE_INFINITY;
+    for (const [entryKey, bucket] of this.buckets.entries()) {
+      if (bucket.resetAt <= now) this.buckets.delete(entryKey);
+      else if (bucket.resetAt < earliest) earliest = bucket.resetAt;
+    }
+    this.nextExpirationAt = earliest;
+  }
+
   private consumeMemory(key: string, max: number, seconds: number): RateLimitResult {
     const now = Date.now();
+    if (now >= this.nextExpirationAt) this.purgeExpiredBuckets(now);
+
     const current = this.buckets.get(key);
-    const bucket = !current || current.resetAt <= now ? { hits: 0, resetAt: now + seconds * 1_000 } : current;
+    const active = current && current.resetAt > now ? current : undefined;
+    if (max <= 0) {
+      if (current) this.buckets.delete(key);
+      return 'limited';
+    }
+
+    const bucket = active ?? { hits: 0, resetAt: now + seconds * 1_000 };
+    if (!current) {
+      while (this.buckets.size >= maxMemoryBuckets) {
+        const oldest = this.buckets.keys().next();
+        if (oldest.done) break;
+        this.buckets.delete(oldest.value);
+      }
+    } else {
+      this.buckets.delete(key);
+    }
+
     bucket.hits += 1;
     this.buckets.set(key, bucket);
+    if (bucket.resetAt < this.nextExpirationAt) this.nextExpirationAt = bucket.resetAt;
     return bucket.hits <= max ? 'allowed' : 'limited';
   }
 

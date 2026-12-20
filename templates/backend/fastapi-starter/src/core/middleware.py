@@ -1,5 +1,5 @@
 import asyncio
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from time import monotonic, time
 from uuid import uuid4
 
@@ -26,6 +26,7 @@ SENSITIVE_AUTH_BUCKETS = {
 SKIPPED_RATE_LIMIT_PATHS = {"/health", "/ready", "/docs", "/openapi.json"}
 REDIS_COMMAND_TIMEOUT_SECONDS = 0.3
 REDIS_RETRY_DELAY_SECONDS = 0.25
+MAX_MEMORY_BUCKETS = 10_000
 
 
 def _rate_limit_policy(request: Request) -> tuple[str, int, int]:
@@ -80,9 +81,11 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """A Redis-backed, cross-worker limiter with a development-only local fallback."""
 
-    def __init__(self, app):
+    def __init__(self, app, max_memory_buckets: int = MAX_MEMORY_BUCKETS):
         super().__init__(app)
-        self.requests: dict[str, deque[float]] = defaultdict(deque)
+        self.requests: OrderedDict[str, tuple[deque[float], float]] = OrderedDict()
+        self._max_memory_buckets = max_memory_buckets
+        self._next_expiration_at = float("inf")
         self.redis = None
         self._redis_retry_after = 0.0
 
@@ -205,6 +208,19 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             await self._discard_redis_client()
             return None
 
+    def _purge_expired_requests(self, now: float) -> None:
+        expired = [
+            key
+            for key, (_, expires_at) in self.requests.items()
+            if expires_at <= now
+        ]
+        for key in expired:
+            del self.requests[key]
+        self._next_expiration_at = min(
+            (expires_at for _, expires_at in self.requests.values()),
+            default=float("inf"),
+        )
+
     def _is_local_rate_limited(
         self,
         key: str,
@@ -212,14 +228,33 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         window_seconds: int,
     ) -> bool:
         now = monotonic()
-        bucket = self.requests[key]
+        if now >= self._next_expiration_at:
+            self._purge_expired_requests(now)
+
+        entry = self.requests.get(key)
+        bucket = entry[0] if entry else deque()
         cutoff = now - window_seconds
         while bucket and bucket[0] <= cutoff:
             bucket.popleft()
 
-        if len(bucket) >= limit:
+        if limit <= 0:
+            if entry:
+                del self.requests[key]
             return True
+
+        if len(bucket) >= limit:
+            self.requests.move_to_end(key)
+            return True
+
+        if not entry:
+            while len(self.requests) >= self._max_memory_buckets:
+                self.requests.popitem(last=False)
+
         bucket.append(now)
+        expires_at = now + window_seconds
+        self.requests[key] = (bucket, expires_at)
+        self.requests.move_to_end(key)
+        self._next_expiration_at = min(self._next_expiration_at, expires_at)
         return False
 
 

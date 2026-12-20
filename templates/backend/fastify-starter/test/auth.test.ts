@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { createApp } from '../src/app.js';
 import { exchangeOAuthProfile } from '../src/auth/oauth.js';
@@ -70,10 +70,20 @@ class InMemorySessions implements SessionRepository {
     if (token) token.usedAt = new Date();
     return token;
   }
-  async createOAuthState(state: StoredOAuthState) { this.oauthStates.set(state.id, state); }
+  private pruneExpiredOAuthStates(now = new Date()) {
+    for (const [id, item] of this.oauthStates.entries()) {
+      if (item.expiresAt <= now) this.oauthStates.delete(id);
+    }
+  }
+  async createOAuthState(state: StoredOAuthState) {
+    this.pruneExpiredOAuthStates();
+    this.oauthStates.set(state.id, state);
+  }
   async consumeOAuthState(provider: string, stateHash: string) {
-    const state = [...this.oauthStates.values()].find((item) => item.provider === provider && item.stateHash === stateHash && !item.usedAt && item.expiresAt > new Date());
-    if (state) state.usedAt = new Date();
+    const now = new Date();
+    const state = [...this.oauthStates.values()].find((item) => item.provider === provider && item.stateHash === stateHash && !item.usedAt && item.expiresAt > now);
+    if (state) state.usedAt = now;
+    this.pruneExpiredOAuthStates(now);
     return state;
   }
   async findOAuthAccount(provider: string, providerAccountId: string) {
@@ -437,6 +447,58 @@ test('OAuth persists a stable provider account, exchanges PKCE, and rejects stat
     assert.deepEqual(conflict.json(), { error: { code: 'OAUTH_ACCOUNT_CONFLICT', message: 'This OAuth account is linked to a different user.' } });
     const unavailable = await app.inject({ method: 'GET', url: '/auth/oauth/github' });
     assert.deepEqual(unavailable.json(), { error: { code: 'OAUTH_PROVIDER_UNAVAILABLE', message: 'This OAuth provider is not configured.' } });
+  } finally {
+    globalThis.fetch = originalFetch;
+    await app.close();
+  }
+});
+
+test('OAuth prunes expired states on create and consume while keeping active states valid', async () => {
+  const repository = new InMemorySessions();
+  const oauthConfig: Config = {
+    ...config,
+    OAUTH_ENABLED: true,
+    OAUTH_GOOGLE_CLIENT_ID: 'google-client',
+    OAUTH_GOOGLE_CLIENT_SECRET: 'google-secret',
+    OAUTH_GOOGLE_REDIRECT_URI: 'http://localhost:3002/auth/oauth/google/callback',
+  };
+  const app = await createApp({ config: oauthConfig, repository, databaseReady: async () => {} });
+  const originalFetch = globalThis.fetch;
+  try {
+    await repository.createOAuthState({
+      id: randomUUID(),
+      provider: 'google',
+      stateHash: createHash('sha256').update('expired-on-start').digest('hex'),
+      codeVerifier: 'v'.repeat(86),
+      expiresAt: new Date(Date.now() - 5_000),
+      usedAt: null,
+    });
+    const start = await app.inject({ method: 'GET', url: '/auth/oauth/google' });
+    assert.equal(start.statusCode, 200);
+    const validState = new URL(start.json().authorizationUrl).searchParams.get('state')!;
+    assert.equal(repository.oauthStates.size, 1);
+
+    const expiredCallbackHash = createHash('sha256').update('expired-on-callback').digest('hex');
+    repository.oauthStates.set('expired-callback-id', {
+      id: 'expired-callback-id',
+      provider: 'google',
+      stateHash: expiredCallbackHash,
+      codeVerifier: 'w'.repeat(86),
+      expiresAt: new Date(Date.now() - 5_000),
+      usedAt: null,
+    });
+    const expiredResponse = await app.inject({ method: 'GET', url: '/auth/oauth/google/callback?code=code&state=expired-on-callback' });
+    assert.equal(expiredResponse.statusCode, 400);
+    assert.equal(repository.oauthStates.has('expired-callback-id'), false);
+    assert.equal(repository.oauthStates.size, 1);
+
+    globalThis.fetch = (async (_input, init) => {
+      const body = init?.body instanceof URLSearchParams ? Object.fromEntries(init.body.entries()) : {};
+      if (body.grant_type === 'authorization_code') return { ok: true, json: async () => ({ access_token: 'provider-token' }) } as Response;
+      return { ok: true, json: async () => ({ sub: 'google-subject-cleanup', email: 'cleanup@example.com', email_verified: true, name: 'Cleanup' }) } as Response;
+    }) as typeof fetch;
+    const validResponse = await app.inject({ method: 'GET', url: `/auth/oauth/google/callback?code=code&state=${encodeURIComponent(validState)}` });
+    assert.equal(validResponse.statusCode, 303);
   } finally {
     globalThis.fetch = originalFetch;
     await app.close();
