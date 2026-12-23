@@ -1,4 +1,4 @@
-FROM node:22.14.0-bookworm-slim AS dependencies
+FROM node:22.24.0-bookworm-slim AS dependencies
 
 WORKDIR /app
 RUN corepack enable
@@ -13,7 +13,7 @@ ENV API_PROXY_TARGET=$API_PROXY_TARGET
 COPY . ./
 RUN pnpm build
 
-FROM node:22.14.0-bookworm-slim AS runtime
+FROM node:22.24.0-bookworm-slim AS runtime
 
 WORKDIR /app
 ENV NODE_ENV=production \

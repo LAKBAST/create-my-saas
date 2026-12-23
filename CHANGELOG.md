@@ -7,6 +7,12 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
 
 ## [Unreleased]
 
+### Changed
+
+- Las imágenes Docker de Fastify, NestJS, Astro, Next.js y React Router usan
+  Node.js 22.24.0, la versión con parches de seguridad de la rama 22 LTS. Antes
+  usaban la 22.14.0.
+
 ### Fixed
 
 - `create-my-saas seed` utiliza el puerto de API configurado en `backend/.env`,

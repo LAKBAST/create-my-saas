@@ -1,4 +1,4 @@
-FROM node:22.14.0-bookworm-slim AS dependencies
+FROM node:22.24.0-bookworm-slim AS dependencies
 
 WORKDIR /app
 RUN corepack enable
@@ -12,7 +12,7 @@ RUN pnpm build
 FROM build AS migrate
 CMD ["pnpm", "migration:run"]
 
-FROM node:22.14.0-bookworm-slim AS runtime
+FROM node:22.24.0-bookworm-slim AS runtime
 
 WORKDIR /app
 ENV NODE_ENV=production \
