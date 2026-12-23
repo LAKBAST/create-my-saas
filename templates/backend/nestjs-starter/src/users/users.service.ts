@@ -66,7 +66,8 @@ export class UsersService {
   async deactivate(user: User): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
       const userQuery = manager.getRepository(User).createQueryBuilder('user').where('user.id = :userId', { userId: user.id });
-      if (this.dataSource.options.type !== 'sqljs') userQuery.setLock('pessimistic_write');
+      // Same order and lock mode as transferOwnership, for the same reason.
+      if (this.dataSource.options.type !== 'sqljs') userQuery.setLock('for_no_key_update');
       const lockedUser = await userQuery.getOne();
       if (!lockedUser?.isActive) throw new AppError('USER_INACTIVE', 'The user account is inactive.', 403);
       const personal = await manager.getRepository(Organization).findOneBy({ personalOwnerUserId: user.id });

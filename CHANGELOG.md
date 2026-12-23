@@ -20,6 +20,9 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
 - Las pruebas de NestJS sobre sql.js ejecutan las transacciones de una en una.
   Dos transacciones simultáneas compartían la única conexión y a veces devolvían
   500. PostgreSQL no estaba afectado.
+- Transferir la propiedad de una organización o desactivar una cuenta ya no se
+  interbloquea en FastAPI y NestJS con un cambio de rol, una expulsión o una
+  invitación simultáneos, que podían responder 500.
 
 ## [1.17.0] - 2026-11-01
 

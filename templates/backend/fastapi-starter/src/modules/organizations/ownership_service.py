@@ -25,14 +25,17 @@ async def transfer_ownership(
 
     try:
         # Match deactivation's user-then-organization lock order. Sorting user
-        # locks also prevents reciprocal transfers from deadlocking.
+        # locks also prevents reciprocal transfers from deadlocking. key_share
+        # (NO KEY UPDATE) lets operations that already hold the organization
+        # insert rows that reference these users, such as audit events; a plain
+        # FOR UPDATE would deadlock with them.
         user_ids = sorted({user.id, payload.user_id}, key=str)
         locked_users = (
             await db.execute(
                 select(User)
                 .where(User.id.in_(user_ids))
                 .order_by(User.id)
-                .with_for_update()
+                .with_for_update(key_share=True)
             )
         ).scalars().all()
         users_by_id = {locked_user.id: locked_user for locked_user in locked_users}
