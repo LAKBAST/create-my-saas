@@ -1,3 +1,4 @@
+import asyncio
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -42,7 +43,7 @@ class AuthService:
             User(
                 email=email,
                 name=payload.name,
-                password_hash=await hash_password(payload.password),
+                password_hash=await asyncio.to_thread(hash_password, payload.password),
             )
         )
         await ensure_personal_workspace(user, self.db)
@@ -55,7 +56,7 @@ class AuthService:
             not user
             or not user.is_active
             or not password_hash
-            or not await verify_password(payload.password, password_hash)
+            or not await asyncio.to_thread(verify_password, payload.password, password_hash)
         ):
             return None
 

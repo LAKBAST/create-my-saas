@@ -26,7 +26,7 @@ from src.db.database import SessionLocal, engine
 from src.modules.auth import oauth
 from src.modules.auth.security.tokens import token_hash
 from src.modules.auth.service import AuthService
-from src.modules.auth.security.password import verify_password
+from src.modules.auth.security.password import verify_password_async
 from src.modules.billing.service import BillingService
 from src.modules.organizations import invitations, member_service, ownership_service
 from src.modules.organizations.access import require_role
@@ -366,7 +366,7 @@ class PostgresSecurityIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 UserRepository(db),
             )
             stored = await UserRepository(db).get_user_by_id(user.id)
-            self.assertTrue(await verify_password("new-password2", stored.password_hash or ""))
+            self.assertTrue(await verify_password_async("new-password2", stored.password_hash or ""))
             self.assertIsNone(
                 await AuthService(db, UserRepository(db)).consume_one_time_token(
                     reset_token, TokenPurpose.PASSWORD_RESET
@@ -742,13 +742,13 @@ class PostgresSecurityIntegrationTests(unittest.IsolatedAsyncioTestCase):
         import httpx
         from main import app
         from src.core import middleware as middleware_module
-        from src.modules.auth.security.password import hash_password
+        from src.modules.auth.security.password import hash_password_async
 
         password = "initial-password1"
         user = await self._create_user(
             "changepass@example.com",
             verified=True,
-            password_hash=await hash_password(password),
+            password_hash=await hash_password_async(password),
         )
         with patch.object(
             middleware_module,
