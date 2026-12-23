@@ -70,6 +70,7 @@ Puedes comprobar solo una parte con `npm run ci:local -- <parte>`:
 | `generated`, `static-site`, `billing` | Generación, metadatos, proxy y compilación de la extensión Billing. |
 | `fastapi`, `nestjs`, `fastify` | Migraciones, integración PostgreSQL/Redis y pruebas de cada backend; tipos y lint según la CI. |
 | `astro`, `nextjs`, `react-router` | Tipos, lint y compilación según la CI. |
+| `images` | Construcción de la imagen final de cada plantilla y, en los backends, de la de migraciones. `CI_LOCAL_TEMPLATE=backend/nestjs` limita la parte a una plantilla. |
 | `http`, `browser` | Las nueve combinaciones de proyectos generados del workflow, con contrato HTTP o Playwright headless. |
 | `models` | Cuatro contratos de modelos de producto y sus cuentas de demo. |
 | `docs`, `package` | Compilación de la web documental e inspección del paquete con `npm pack --dry-run`. |

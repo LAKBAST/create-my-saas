@@ -1,6 +1,6 @@
 {
   "name": "@lakbast/create-my-saas",
-  "version": "1.17.0",
+  "version": "1.17.1",
   "description": "Generate a SaaS project from the create-my-saas template catalog.",
   "license": "MIT",
   "homepage": "https://createmysaas.dev/",

@@ -7,14 +7,116 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
 
 ## [Unreleased]
 
+## [1.17.1] - 2026-12-23
+
+### Security
+
+- **Aviso de seguridad: cuentas con el correo sin verificar e inicio de sesión
+  con OAuth.** Al entrar por primera vez con Google o GitHub en una cuenta que ya
+  existía con contraseña y el correo sin verificar, la cuenta quedaba verificada,
+  pero conservaba la contraseña anterior y las sesiones abiertas. Quien la hubiera
+  creado podía mantener el acceso. Ahora ese primer inicio de sesión borra la
+  contraseña y revoca todas las sesiones en la misma transacción.
+
+  **A quién afecta.** A los proyectos generados con cualquier versión hasta la
+  1.17.0, con FastAPI, NestJS o Fastify, que tengan o hayan tenido activado el
+  inicio de sesión con Google o GitHub. Si nunca configuraste un proveedor de
+  OAuth, tu proyecto no está afectado.
+
+  **Qué hacer en un proyecto ya generado.** Con el repositorio sin cambios
+  pendientes, ejecuta lo siguiente, revisa el resultado y despliega:
+
+  ```sh
+  npx @lakbast/create-my-saas@1.17.1 upgrade --dry-run
+  npx @lakbast/create-my-saas@1.17.1 upgrade
+  ```
+
+  Si no puedes actualizar ya, desactiva los proveedores de OAuth quitando sus
+  credenciales del entorno. Para aplicar la corrección a mano, copia estos cambios:
+
+  - FastAPI: `login` (con `import asyncio`), `refresh` y `_complete_oauth_session`
+    en `src/modules/auth/service.py`, y `get_user_by_id_for_update` en
+    `src/modules/users/repository.py`.
+  - NestJS: `login`, `refresh` y `completeOAuthAuthentication` en
+    `src/auth/auth.service.ts`.
+  - Fastify: `login`, `completeOAuthSession` e `issueSession` en
+    `src/auth/service.ts`; `secureUnverifiedOAuthUser`, `createSession` y la
+    rotación de sesiones en `src/db/postgres-repository.ts`; y la interfaz
+    `SessionRepository` en `src/types.ts`.
+
+  **Cómo buscar cuentas afectadas.** Actualizar no corrige las cuentas que ya se
+  enlazaron. Después de desplegar, busca las que tienen contraseña y se enlazaron
+  con OAuth más tarde de crearse:
+
+  ```sql
+  SELECT u.id, u.email, u.created_at, o.provider, o.created_at AS linked_at
+  FROM users u
+  JOIN oauth_accounts o ON o.user_id = u.id
+  WHERE u.password_hash IS NOT NULL
+    AND o.created_at > u.created_at + interval '5 seconds'
+  ORDER BY o.created_at;
+  ```
+
+  La lista incluye también cuentas legítimas que verificaron su correo antes de
+  enlazarse: la base de datos no guarda ese dato en la cuenta. En las que no
+  puedas descartar, pon `password_hash` a `NULL`, revoca sus sesiones abiertas y
+  revisa su actividad reciente. Las sesiones se revocan con `revoked_at = now()`
+  en `refresh_tokens` (FastAPI), `refresh_sessions` (NestJS) o `browser_sessions`
+  (Fastify). Sus titulares pueden seguir entrando con OAuth o crear una contraseña
+  nueva desde la recuperación. Haz antes una copia de seguridad.
+
+  En FastAPI y NestJS, revocar una sesión no anula el token de acceso ya emitido:
+  puede valer hasta 15 minutos más, o lo que indique `ACCESS_TOKEN_EXPIRE_MINUTES`.
+  En Fastify deja de valer al momento.
+- NestJS: el límite de peticiones se aplica a todas las rutas, salvo `/health`,
+  `/ready` y el webhook de Stripe. Antes quedaban sin límite el inicio y el
+  callback de OAuth, el cambio de contraseña y rutas como las de organizaciones.
+  Los tres primeros usan el límite estricto de `AUTH_RATE_LIMIT_*`.
+
 ### Changed
 
+- NestJS: `RATE_LIMIT_ENABLED` vale `true` si no se define, y el límite general
+  (`RATE_LIMIT_REQUESTS`, 30 por minuto, ruta e IP) alcanza ahora a rutas que no lo
+  tenían. Antes de desplegar:
+
+  - Quita `@UseGuards(RateLimitGuard)` de tus controladores. El límite ya es global y
+    esas rutas contarían dos veces cada petición: 30 se quedarían en 15.
+  - Si hay un proxy delante, define `TRUST_PROXY_HEADERS` y `TRUSTED_PROXY_IPS`. Sin
+    ellas, todos los clientes comparten la IP del proxy y también el límite.
+  - Marca con `@SkipRateLimit()` las sondas propias.
+  - Con `pro:observability` 1.3.0, sus sondas y `/metrics` quedan sujetas a este
+    límite; la 1.4.0 las excluye.
 - Las imágenes Docker de Fastify, NestJS, Astro, Next.js y React Router usan
   Node.js 22.24.0, la versión con parches de seguridad de la rama 22 LTS. Antes
   usaban la 22.14.0.
+- Plantillas: FastAPI 0.2.4, NestJS 0.2.4, Fastify 0.1.2, Astro 0.3.1, Next.js
+  0.2.2 y React Router 0.2.2. Extensión de facturación para Astro 1.1.1.
 
 ### Fixed
 
+- Los registros caducados de `oauth_states` se borran al iniciar o completar un
+  acceso con OAuth. Antes se acumulaban en FastAPI, NestJS y Fastify.
+- El límite de peticiones en memoria, que se usa si no hay Redis, descarta las
+  entradas caducadas y guarda como máximo 10.000 en los tres backends. Antes
+  crecía sin tope.
+- NestJS y FastAPI borran las cookies de sesión al cambiar la contraseña, como ya
+  hacía Fastify.
+- FastAPI calcula y comprueba las contraseñas con Argon2id fuera del bucle de
+  eventos, y ya no detiene las demás peticiones mientras lo hace. En código propio
+  puedes usar `hash_password_async` y `verify_password_async`; `hash_password` y
+  `verify_password` siguen siendo síncronas. Si añadiste código que las usa dentro
+  de `auth/router.py` o `users/service.py`, impórtalas de nuevo: la plantilla ya no
+  las importa ahí.
+- FastAPI: el webhook de Stripe deja de contar para el límite de peticiones. A
+  partir de 30 por minuto respondía 429.
+- FastAPI llama a Stripe fuera del bucle de eventos: una respuesta lenta de Stripe
+  ya no bloquea la API.
+- Astro con facturación: vuelve a funcionar el formulario de cambio de contraseña
+  de `/account/`, que la extensión había perdido al sustituir `auth.ts`. Ahora solo
+  añade `billing.ts`.
+- Astro: la facturación usa siempre el token vigente y lo renueva una vez ante un
+  401. Además, la renovación de la sesión no acumula escuchas al cambiar de
+  pestaña.
 - `create-my-saas seed` utiliza el puerto de API configurado en `backend/.env`,
   lo que permite sembrar cuentas demo con puertos locales alternativos.
 - Las pruebas de NestJS sobre sql.js ejecutan las transacciones de una en una.
@@ -576,7 +678,9 @@ Primera versión estable pública de Community.
 - Validación de manifiestos y pruebas de generación para las combinaciones de
   plantillas y extensiones compatibles.
 
-[Unreleased]: https://github.com/LAKBAST/create-my-saas/compare/v1.16.0...HEAD
+[Unreleased]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.1...HEAD
+[1.17.1]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.0...v1.17.1
+[1.17.0]: https://github.com/LAKBAST/create-my-saas/compare/v1.16.0...v1.17.0
 [1.16.0]: https://github.com/LAKBAST/create-my-saas/compare/v1.15.0...v1.16.0
 [1.15.0]: https://github.com/LAKBAST/create-my-saas/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/LAKBAST/create-my-saas/compare/v1.13.0...v1.14.0

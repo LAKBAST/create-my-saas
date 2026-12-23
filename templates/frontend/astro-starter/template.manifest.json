@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "frontend:astro",
   "kind": "frontend",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "displayName": "Astro public site starter",
   "description": "An Astro starter with a public site plus real browser authentication and a protected product area.",
   "runtime": {
