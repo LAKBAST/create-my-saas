@@ -16,7 +16,7 @@ facturación.
 
 ## Requisitos
 
-- Node.js 22.14 o posterior (la imagen de producción usa Node 22.14).
+- Node.js 22.14 o posterior (la imagen de producción usa Node 22.24).
 - pnpm 11 (`corepack enable` activa la versión fijada por el proyecto).
 - PostgreSQL accesible desde la API.
 - Redis para límites compartidos. En desarrollo puede no estar disponible y el
