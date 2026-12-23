@@ -120,8 +120,9 @@ class OwnershipTransferTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(membership.role == MembershipRole.OWNER.value for membership in state.memberships), 1)
         self.assertEqual(session.added[0].action, "organization.ownership.transferred")
         self.assertEqual(session.added[0].target_id, str(state.target.id))
-        for statement in session.statements:
-            self.assertIn("FOR UPDATE", str(statement.compile(dialect=postgresql.dialect())))
+        # Users first, and in a mode that does not block foreign keys to them.
+        locks = [str(statement.compile(dialect=postgresql.dialect())) for statement in session.statements]
+        self.assertEqual([lock.split(" FOR ")[-1] for lock in locks], ["NO KEY UPDATE", "UPDATE", "UPDATE"])
 
         leave_session = MemberMutationSession(state.organization, memberships[state.actor.id])
         await remove_member(state.organization_id, memberships[state.actor.id].id, state.actor, leave_session)

@@ -494,6 +494,81 @@ class PostgresSecurityIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
             self.assertEqual(owner_role_change.exception.code, "OWNER_ROLE_PROTECTED")
 
+    async def _interleave(self, first, second):
+        """Hold ``first`` before its commit until ``second`` waits for one of its locks.
+
+        The commit flushes the audit event, whose foreign key needs the actor's
+        user row, so a conflicting lock order ends in a deadlock.
+        """
+        ready, release = asyncio.Event(), asyncio.Event()
+
+        async def run_first():
+            async with SessionLocal() as db:
+                commit = db.commit
+
+                async def delayed_commit():
+                    ready.set()
+                    await release.wait()
+                    await commit()
+
+                with patch.object(db, "commit", side_effect=delayed_commit):
+                    await first(db)
+
+        async def run_second():
+            async with SessionLocal() as db:
+                await second(db)
+
+        tasks = [asyncio.create_task(run_first())]
+        try:
+            await asyncio.wait_for(ready.wait(), timeout=5)
+            tasks.append(asyncio.create_task(run_second()))
+            async with asyncio.timeout(5), SessionLocal() as db:
+                while not await db.scalar(text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                )):
+                    await db.rollback()
+                    await asyncio.sleep(0.01)
+        finally:
+            release.set()
+            outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+        return outcomes
+
+    async def test_member_changes_do_not_deadlock_with_transfer_or_deactivation(self):
+        for name in ("role", "removal", "deactivation"):
+            with self.subTest(name):
+                await self._reset_database()
+                owner = await self._create_user("lock-owner@example.com")
+                admin = await self._create_user("lock-admin@example.com")
+                member = await self._create_user("lock-member@example.com")
+                organization = await self._create_organization(owner, "locks")
+                await self._add_member(organization.id, admin, MembershipRole.ADMIN)
+                membership = await self._add_member(organization.id, member, MembershipRole.MEMBER)
+
+                async def change(db):
+                    if name == "removal":
+                        await member_service.remove_member(organization.id, membership.id, owner, db)
+                    else:
+                        await member_service.update_member_role(
+                            organization.id, membership.id, MembershipUpdate(role=MembershipRole.ADMIN), owner, db
+                        )
+
+                async def compete(db):
+                    if name == "deactivation":
+                        await user_service.deactivate(owner, db)
+                    else:
+                        await ownership_service.transfer_ownership(
+                            organization.id, OwnershipTransfer(user_id=admin.id), owner, db
+                        )
+
+                changed, competed = await self._interleave(change, compete)
+                self.assertIsNone(changed)
+                if name == "deactivation":
+                    self.assertIsInstance(competed, AppError)
+                    self.assertEqual(competed.code, "LAST_ACTIVE_OWNER")
+                else:
+                    self.assertIsNone(competed)
+
     async def test_verified_webhooks_are_deduplicated_and_cannot_rebind_customers(self):
         owner = await self._create_user("billing-owner@example.com")
         other_owner = await self._create_user("other-owner@example.com")

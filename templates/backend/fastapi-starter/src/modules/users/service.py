@@ -56,11 +56,11 @@ async def change_password(
 
 
 async def deactivate(current_user: User, db: AsyncSession) -> None:
-    # Ownership transfers use the same user-then-organization lock order, so a
-    # user cannot become the sole owner while deactivation is in flight.
+    # Ownership transfers use the same user-then-organization lock order and
+    # mode, so a user cannot become the sole owner while deactivation is in flight.
     locked_user = (
         await db.execute(
-            select(User).where(User.id == current_user.id).with_for_update()
+            select(User).where(User.id == current_user.id).with_for_update(key_share=True)
         )
     ).scalar_one_or_none()
     if not locked_user or not locked_user.is_active:

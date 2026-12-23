@@ -215,7 +215,10 @@ export class OrganizationsService {
    const usersQuery = manager.getRepository(User).createQueryBuilder('user')
     .where('user.id IN (:...userIds)', { userIds })
     .orderBy('user.id', 'ASC');
-   if (this.dataSource.options.type !== 'sqljs') usersQuery.setLock('pessimistic_write');
+   // Lock users before the organization, like deactivation. NO KEY UPDATE lets
+   // operations that already hold the organization insert rows that reference
+   // these users, such as audit events; FOR UPDATE would deadlock with them.
+   if (this.dataSource.options.type !== 'sqljs') usersQuery.setLock('for_no_key_update');
    const users = await usersQuery.getMany();
    const actorUser = users.find((user) => user.id === actorUserId);
    const targetUser = users.find((user) => user.id === targetUserId);
