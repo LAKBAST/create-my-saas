@@ -2,6 +2,8 @@ import { extensionEntities } from '../extensions/database.generated';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule, type TypeOrmModuleOptions } from '@nestjs/typeorm';
+import { DataSource, type DataSourceOptions } from 'typeorm';
+import { serializeSqljsTransactions } from './serialize-sqljs';
 import { User } from '../users/user.entity';
 import { AuthToken } from '../auth/auth-token.entity';
 import { RefreshSession } from '../auth/refresh-session.entity';
@@ -40,6 +42,10 @@ import { PlatformAdmin } from '../admin/platform-admin.entity';
           synchronize: false,
           ssl: config.get<boolean>('DATABASE_SSL', false) ? { rejectUnauthorized: true } : false,
         };
+      },
+      dataSourceFactory: (options?: DataSourceOptions) => {
+        const dataSource = new DataSource(options!);
+        return Promise.resolve(options!.type === 'sqljs' ? serializeSqljsTransactions(dataSource) : dataSource);
       },
     }),
   ],
