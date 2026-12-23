@@ -8,11 +8,20 @@ from src.modules.auth.security import password as password_security
 
 class PasswordSecurityTests(unittest.IsolatedAsyncioTestCase):
     async def test_hash_and_verification_remain_compatible(self):
-        hashed = await password_security.hash_password("password123")
+        hashed = await password_security.hash_password_async("password123")
 
         self.assertTrue(hashed.startswith("$argon2id$"))
-        self.assertTrue(await password_security.verify_password("password123", hashed))
-        self.assertFalse(await password_security.verify_password("wrong-password", hashed))
+        self.assertTrue(await password_security.verify_password_async("password123", hashed))
+        self.assertFalse(await password_security.verify_password_async("wrong-password", hashed))
+
+    def test_synchronous_helpers_reject_wrong_passwords_without_await(self):
+        # Generated projects call these without await. A coroutine would be
+        # truthy and `if not verify_password(...)` would accept any password.
+        hashed = password_security.hash_password("password123")
+
+        self.assertIsInstance(hashed, str)
+        self.assertIs(password_security.verify_password("password123", hashed), True)
+        self.assertIs(password_security.verify_password("wrong-password", hashed), False)
 
     async def test_password_work_leaves_the_event_loop_available(self):
         loop = asyncio.get_running_loop()
@@ -35,9 +44,9 @@ class PasswordSecurityTests(unittest.IsolatedAsyncioTestCase):
                     return result
 
                 helper = (
-                    password_security.hash_password
+                    password_security.hash_password_async
                     if operation == "hash"
-                    else password_security.verify_password
+                    else password_security.verify_password_async
                 )
                 with patch.object(
                     password_security.password_hash, operation, side_effect=blocking_work
@@ -54,10 +63,10 @@ class PasswordSecurityTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_password_errors_propagate(self):
         for operation, helper, arguments in (
-            ("hash", password_security.hash_password, ("password123",)),
+            ("hash", password_security.hash_password_async, ("password123",)),
             (
                 "verify",
-                password_security.verify_password,
+                password_security.verify_password_async,
                 ("password123", "invalid-hash"),
             ),
         ):

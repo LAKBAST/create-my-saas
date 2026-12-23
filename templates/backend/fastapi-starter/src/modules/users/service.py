@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.email import EmailDeliveryError
 from src.core.exceptions import AppError
-from src.modules.auth.security.password import hash_password, verify_password
+from src.modules.auth.security.password import hash_password_async, verify_password_async
 from src.modules.auth.security.tokens import utc_now
 from src.modules.auth.service import AuthService
 from src.modules.users.model import (
@@ -41,7 +41,7 @@ async def change_password(
     db: AsyncSession,
     users: UserRepository,
 ) -> None:
-    if not current_user.password_hash or not await verify_password(
+    if not current_user.password_hash or not await verify_password_async(
         payload.current_password,
         current_user.password_hash,
     ):
@@ -50,7 +50,7 @@ async def change_password(
             code="INVALID_CREDENTIALS",
             status_code=401,
         )
-    current_user.password_hash = await hash_password(payload.new_password)
+    current_user.password_hash = await hash_password_async(payload.new_password)
     await users.save(current_user)
     await AuthService(db, users).revoke_all(current_user.id)
 
@@ -167,7 +167,7 @@ async def confirm_password_reset(
             code="INVALID_RESET_TOKEN",
             status_code=400,
         )
-    user.password_hash = await hash_password(payload.new_password)
+    user.password_hash = await hash_password_async(payload.new_password)
     await users.save(user)
     await auth.revoke_all(user.id)
 
