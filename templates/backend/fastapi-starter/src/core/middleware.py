@@ -23,7 +23,14 @@ SENSITIVE_AUTH_BUCKETS = {
     ("POST", "/auth/password/reset/confirm"): "auth:password-reset-confirm",
 }
 
-SKIPPED_RATE_LIMIT_PATHS = {"/health", "/ready", "/docs", "/openapi.json"}
+SKIPPED_RATE_LIMIT_PATHS = {
+    "/health",
+    "/ready",
+    "/docs",
+    "/openapi.json",
+    # Stripe delivers bursts from few addresses; the signature authenticates each one.
+    "/billing/webhooks/stripe",
+}
 REDIS_COMMAND_TIMEOUT_SECONDS = 0.3
 REDIS_RETRY_DELAY_SECONDS = 0.25
 MAX_MEMORY_BUCKETS = 10_000

@@ -96,7 +96,8 @@ dependencies return a structured `503 SERVICE_NOT_READY` response.
 IP. Do not enable it with a wildcard.
 
 The general limiter defaults to 30 requests per 60 seconds for each client IP,
-method, and route. Login, registration, password-reset requests, and reset
+method, and route. Health checks and the Stripe webhook, which its signature
+authenticates, are exempt. Login, registration, password-reset requests, and reset
 confirmation each use an independent stricter bucket configured with
 `AUTH_RATE_LIMIT_REQUESTS` (default `5`) and
 `AUTH_RATE_LIMIT_WINDOW_SECONDS` (default `60`).

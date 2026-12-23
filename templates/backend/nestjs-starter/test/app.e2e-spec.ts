@@ -161,7 +161,7 @@ describe('AppController (e2e)', () => {
     }
   });
 
-  it('applies the general limit once per request across controllers and exempts health and readiness', async () => {
+  it('applies the general limit once per request across controllers and exempts health, readiness and the Stripe webhook', async () => {
     const config = app.get(ConfigService);
     config.set('RATE_LIMIT_ENABLED', true);
     config.set('RATE_LIMIT_REQUESTS', 2);
@@ -186,6 +186,13 @@ describe('AppController (e2e)', () => {
       const limited = await request(http).get(path).expect(429);
       expect(limited.headers['retry-after']).toBe('60');
       expect(limited.body.error.code).toBe('RATE_LIMITED');
+    }
+
+    // Without a configured secret the handler answers 503 itself, never 429.
+    config.set('STRIPE_WEBHOOK_SECRET', '');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const webhook = await request(http).post('/billing/webhooks/stripe').send({}).expect(503);
+      expect(webhook.body.error.code).toBe('BILLING_NOT_CONFIGURED');
     }
 
     const redisReady = jest.spyOn(app.get(RateLimitService), 'isRedisAvailable').mockResolvedValue(true);

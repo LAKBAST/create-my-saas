@@ -2,6 +2,7 @@ import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post, Req, Use
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { SkipRateLimit } from '../common/rate-limit/skip-rate-limit.decorator';
 import { OrganizationRoleGuard } from '../organizations/organization-role.guard';
 import { OrganizationRoles } from '../organizations/roles.decorator';
 import { User } from '../users/user.entity';
@@ -32,6 +33,7 @@ export class PublicBillingController {
 @Controller('billing/webhooks')
 export class BillingWebhookController {
   constructor(private readonly billing: BillingService) {}
-  @Post('stripe') @HttpCode(200)
+  // Stripe delivers bursts from few addresses; the signature authenticates each one.
+  @Post('stripe') @HttpCode(200) @SkipRateLimit()
   stripe(@Req() request: Request & { rawBody?: Buffer }, @Headers('stripe-signature') signature?: string) { return this.billing.handleStripeWebhook(request.rawBody, signature); }
 }
