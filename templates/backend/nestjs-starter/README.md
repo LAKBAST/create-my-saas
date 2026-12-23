@@ -159,7 +159,8 @@ peticiones es la del socket de conexión.
 
 `RATE_LIMIT_ENABLED=true`, `RATE_LIMIT_REQUESTS=30`,
 `RATE_LIMIT_WINDOW_SECONDS=60` y `RATE_LIMIT_PREFIX=rate-limit` controlan el
-límite general por ruta e IP, excepto `/health` y `/ready`. Login, registro,
+límite general por ruta e IP, excepto `/health`, `/ready` y el webhook de Stripe,
+que se autentica con su firma. Login, registro,
 cambio de contraseña, solicitud y confirmación de recuperación, inicio de OAuth
 y callback de OAuth usan buckets independientes por operación e IP con
 `AUTH_RATE_LIMIT_REQUESTS=5` y `AUTH_RATE_LIMIT_WINDOW_SECONDS=60`. En

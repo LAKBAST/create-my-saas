@@ -59,6 +59,17 @@ class SecurityContractTests(unittest.TestCase):
                 self.assertEqual(limited.headers["retry-after"], "120", path)
                 self.assertEqual(limited.json()["error"]["code"], "RATE_LIMITED", path)
 
+    def test_stripe_webhook_is_exempt_from_the_general_limit(self):
+        configured = Settings(rate_limit_enabled=True, rate_limit_requests=1, redis_url=None)
+        # The real app, so that a renamed route cannot leave the exemption behind.
+        client = TestClient(app)
+        with patch.object(middleware_module, "settings", configured):
+            for _ in range(3):
+                response = client.post("/billing/webhooks/stripe", content=b"{}")
+                self.assertEqual(response.json()["error"]["code"], "BILLING_NOT_CONFIGURED")
+            self.assertEqual(client.get("/").status_code, 200)
+            self.assertEqual(client.get("/").status_code, 429)
+
     def test_access_token_has_access_type_and_subject(self):
         payload = decode_access_token(encode_access_token("user-123"))
         self.assertEqual(payload["sub"], "user-123")
