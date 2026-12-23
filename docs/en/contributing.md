@@ -68,6 +68,7 @@ You can run one part with `npm run ci:local -- <part>`:
 | `generated`, `static-site`, `billing` | Generation, metadata, proxy and Billing extension build. |
 | `fastapi`, `nestjs`, `fastify` | Migrations, PostgreSQL/Redis integration and backend tests; types and lint as in CI. |
 | `astro`, `nextjs`, `react-router` | Types, lint and build as in CI. |
+| `images` | Builds the final image of each template and, for backends, the migration image. `CI_LOCAL_TEMPLATE=backend/nestjs` limits the part to one template. |
 | `http`, `browser` | All nine generated-project combinations from the workflow, using the HTTP contract or headless Playwright. |
 | `models` | Four product-model contracts and their demo accounts. |
 | `docs`, `package` | Documentation website build and package inspection with `npm pack --dry-run`. |
