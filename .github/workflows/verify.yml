@@ -32,6 +32,7 @@ jobs:
       generated_e2e: ${{ steps.affected.outputs.generated_e2e }}
       static_site: ${{ steps.affected.outputs.static_site }}
       billing_extension: ${{ steps.affected.outputs.billing_extension }}
+      images: ${{ steps.affected.outputs.images }}
       fastapi: ${{ steps.affected.outputs.fastapi }}
       fastify: ${{ steps.affected.outputs.fastify }}
       nestjs: ${{ steps.affected.outputs.nestjs }}
@@ -107,6 +108,22 @@ jobs:
         env:
           CI_LOCAL_BACKEND: ${{ matrix.backend }}
           CI_LOCAL_FRONTEND: ${{ matrix.frontend }}
+
+  images:
+    name: Docker image ${{ matrix.template }}
+    needs: changes
+    if: needs.changes.outputs.images != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        template: ${{ fromJSON(needs.changes.outputs.images) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the template images
+        run: bash scripts/ci-local.sh images
+        env:
+          CI_LOCAL_TEMPLATE: ${{ matrix.template }}
 
   generated-static-site:
     name: Generated Astro site and FastAPI API

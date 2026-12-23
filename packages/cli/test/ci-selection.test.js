@@ -30,6 +30,14 @@ test('a backend change selects only combinations using that backend', () => {
   assert.equal(result.fastapi, 'false');
 });
 
+test('images are built only for the templates that change', () => {
+  const images = (files) => JSON.parse(output('.github/scripts/affected-jobs.mjs', files).images);
+  assert.deepEqual(images(['templates/backend/nestjs-starter/Dockerfile']), ['backend/nestjs']);
+  assert.deepEqual(images(['templates/frontend/astro-starter/package.json']), ['frontend/astro']);
+  assert.deepEqual(images(['templates/backend/nestjs-starter/README.md', 'docs/project.md']), []);
+  assert.deepEqual(images(['packages/cli/src/generator.js']), ['backend/fastapi', 'backend/fastify', 'backend/nestjs', 'frontend/astro', 'frontend/nextjs', 'frontend/react-router']);
+});
+
 test('model-contract jobs select only combinations touched by a template', () => {
   const result = output('.github/scripts/affected-product-models.mjs', ['templates/backend/nestjs-starter/src/workspaces/service.ts']);
   assert.deepEqual(JSON.parse(result.matrix), [{ backend: 'nestjs', frontend: 'react-router', product_model: 'mixed' }]);

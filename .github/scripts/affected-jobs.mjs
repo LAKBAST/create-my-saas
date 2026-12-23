@@ -77,6 +77,10 @@ const outputs = {
   generated_e2e: JSON.stringify(generatedE2e.filter(touches)),
   static_site: String(touches({ backend: 'fastapi', frontend: 'astro' })),
   billing_extension: String(touches({ backend: 'fastapi', frontend: 'astro', features: 'billing' })),
+  images: JSON.stringify([
+    ...backends.map((name) => ({ kind: 'backend', name })),
+    ...frontends.map((name) => ({ kind: 'frontend', name })),
+  ].filter(({ kind, name }) => full || changed[kind].has(name)).map(({ kind, name }) => `${kind}/${name}`)),
 };
 for (const backend of backends) outputs[backend] = String(full || changed.backend.has(backend));
 for (const frontend of frontends) outputs[frontend.replace('-', '_')] = String(full || changed.frontend.has(frontend));

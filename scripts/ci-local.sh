@@ -7,14 +7,15 @@ usage() {
 Uso: npm run ci:local -- [parte]
 Sin argumento (all): toda la verificación de CI, sin publicar.
 Partes: cli, generated, static-site, billing, fastapi, nestjs, fastify, astro,
-        nextjs, react-router, http, browser, models, docs, package
+        nextjs, react-router, images, http, browser, models, docs, package
+CI_LOCAL_TEMPLATE=backend/nestjs limita images a una plantilla.
 HELP
 }
 
 section=${1:-all}
 case "$section" in
   --help|-h) usage; exit 0 ;;
-  all|cli|generated|static-site|billing|fastapi|nestjs|fastify|astro|nextjs|react-router|http|browser|models|docs|package) ;;
+  all|cli|generated|static-site|billing|fastapi|nestjs|fastify|astro|nextjs|react-router|images|http|browser|models|docs|package) ;;
   *) usage >&2; exit 2 ;;
 esac
 if (( $# > 1 )); then usage >&2; exit 2; fi
@@ -263,6 +264,32 @@ frontend_checks() (
   pnpm run build
 )
 
+# Every stage a deployment uses: the final image and, in the backends, `migrate`.
+images() {
+  local dockerfile directory template target tag matched=0
+  require docker
+  for dockerfile in templates/{backend,frontend}/*-starter/Dockerfile; do
+    directory=$(dirname "$dockerfile")
+    template=${directory#templates/}
+    template=${template%-starter}
+    [[ -z ${CI_LOCAL_TEMPLATE:-} || $template == "$CI_LOCAL_TEMPLATE" ]] || continue
+    matched=1
+    copy_template "$directory"
+    for target in runtime migrate; do
+      grep -Eq "^FROM .+ AS $target\$" "$dockerfile" || continue
+      echo "=== imagen $template ($target) ==="
+      tag="create-my-saas-ci-${scratch##*/}-${template/\//-}-$target"
+      tag=${tag,,}
+      docker build --target "$target" --tag "$tag" "$scratch/$directory"
+      [[ ${GITHUB_ACTIONS:-} == true ]] || new_images+=("$tag")
+    done
+  done
+  if (( !matched )); then
+    echo "Ninguna plantilla con Dockerfile coincide con CI_LOCAL_TEMPLATE." >&2
+    return 1
+  fi
+}
+
 e2e() {
   local kind=$1 rows backend frontend feature model port
   local args=()
@@ -301,7 +328,7 @@ e2e() {
 run_part() {
   echo "=== $1 ==="
   case "$1" in
-    cli|generated|billing) "$1" ;;
+    cli|generated|billing|images) "$1" ;;
     static-site) static_site ;;
     fastapi|nestjs|fastify) backend_checks "$1" ;;
     astro|nextjs|react-router) frontend_checks "$1" ;;
@@ -312,7 +339,7 @@ run_part() {
 }
 
 if [[ $section == all ]]; then
-  for part in cli generated static-site billing fastapi nestjs fastify astro nextjs react-router http browser models docs package; do
+  for part in cli generated static-site billing fastapi nestjs fastify astro nextjs react-router images http browser models docs package; do
     run_part "$part"
   done
 else
