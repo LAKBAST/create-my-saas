@@ -107,9 +107,22 @@ pnpm build
 
 Los scripts de prueba ya incluyen la opción de Node necesaria para las
 dependencias ESM de Nest. Las unitarias cubren servicios aislados. Las E2E
-fijan `NODE_ENV=test` y emplean una base `sql.js` efímera; no validan
-PostgreSQL, TLS, Redis ni proveedores OAuth/Stripe reales. Valida esos
-servicios en un entorno de integración antes de promocionar un despliegue.
+emplean una base `sql.js` efímera, que no valida PostgreSQL ni sus bloqueos.
+
+Si defines `DATABASE_URL` en el entorno, las E2E usan esa base PostgreSQL.
+**Vacían sus tablas**: indica siempre una base exclusiva para pruebas, con las
+migraciones aplicadas. Añade `POSTGRES_INTEGRATION_TESTS=1` para ejecutar
+también los casos de concurrencia:
+
+```sh
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/nestjs_test
+pnpm migration:run
+POSTGRES_INTEGRATION_TESTS=1 pnpm test:e2e --runInBand
+```
+
+Ninguna de las dos variantes valida TLS ni proveedores OAuth/Stripe reales.
+Valida esos servicios en un entorno de integración antes de promocionar un
+despliegue.
 
 ## Configuración: cookies, CORS y proxy inverso
 
