@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import SplitText from './SplitText.astro';
 import { docLinks, docUrl, site, url } from '../data/site';
 import { lp, type Lang } from '../data/i18n';
+import { homeDescription } from '../data/descriptions';
 
 interface Props {
 	lang: Lang;
@@ -124,7 +125,7 @@ const templates = docUrl(lang, docLinks.templates);
 const [first, second] = content.title;
 ---
 
-<Base title={site.name} alternate={lp(lang === 'es' ? 'en' : 'es')}>
+<Base title={site.name} description={homeDescription[lang]} alternate={lp(lang === 'es' ? 'en' : 'es')}>
 	<section data-pagefind-body class="shell hero">
 		<span class="eyebrow" data-pagefind-meta={`group:${content.group}`}>{content.eyebrow}</span>
 		<div class="hero-grid">
