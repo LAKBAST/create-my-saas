@@ -450,6 +450,13 @@ describe('AppController (e2e)', () => {
     const login = await request(app.getHttpServer()).post('/auth/login').send(loginPayload(credentials)).expect(200);
     const original = cookieValues(login);
 
+    // Open the pool's connections first. Otherwise the second request spends the
+    // race connecting, both run in sequence and a non-atomic rotation passes.
+    const database = app.get(DataSource);
+    if (database.options.type === 'postgres') {
+      await Promise.all([1, 2, 3].map(() => database.query('SELECT pg_sleep(0.1)')));
+    }
+
     const attempts = await Promise.all([
       request(app.getHttpServer()).post('/auth/refresh').set('Cookie', original.header).set('X-CSRF-Token', original.csrf),
       request(app.getHttpServer()).post('/auth/refresh').set('Cookie', original.header).set('X-CSRF-Token', original.csrf),
