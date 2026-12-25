@@ -5,8 +5,10 @@ from uuid import uuid4
 
 import structlog
 from fastapi import Request
+from fastapi.routing import iter_route_contexts
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
+from starlette.routing import Match
 
 from src.core.config import settings
 
@@ -21,6 +23,7 @@ SENSITIVE_AUTH_BUCKETS = {
     ("POST", "/auth/login"): "auth:login",
     ("POST", "/auth/password/reset/request"): "auth:password-reset-request",
     ("POST", "/auth/password/reset/confirm"): "auth:password-reset-confirm",
+    ("GET", "/auth/oauth/{provider}/start"): "auth:oauth-start",
 }
 
 SKIPPED_RATE_LIMIT_PATHS = {
@@ -36,8 +39,28 @@ REDIS_RETRY_DELAY_SECONDS = 0.25
 MAX_MEMORY_BUCKETS = 10_000
 
 
+def _matched_route_path(request: Request) -> str | None:
+    # Middleware runs before routing. Inspect matches without updating the request
+    # scope or executing endpoints/dependencies, and prefer FULL over a 405 match.
+    partial_path = None
+    # Included routers are lazy containers in FastAPI. Their effective contexts
+    # expose each endpoint with its include prefixes, including nested routers.
+    for route in iter_route_contexts(request.app.routes):
+        match, _ = route.matches(request.scope)
+        path = route.path
+        if match == Match.FULL:
+            return path
+        if match == Match.PARTIAL and partial_path is None:
+            partial_path = path
+    return partial_path
+
+
 def _rate_limit_policy(request: Request) -> tuple[str, int, int]:
-    auth_bucket = SENSITIVE_AUTH_BUCKETS.get((request.method, request.url.path))
+    route_path = _matched_route_path(request)
+    auth_bucket = (
+        SENSITIVE_AUTH_BUCKETS.get((request.method, route_path))
+        if route_path is not None else None
+    )
     if auth_bucket:
         return (
             auth_bucket,
@@ -45,7 +68,10 @@ def _rate_limit_policy(request: Request) -> tuple[str, int, int]:
             settings.auth_rate_limit_window_seconds,
         )
     return (
-        f"route:{request.method}:{request.url.path}",
+        (
+            f"route:{request.method}:{route_path}"
+            if route_path is not None else "route:unmatched"
+        ),
         settings.rate_limit_requests,
         settings.rate_limit_window_seconds,
     )
