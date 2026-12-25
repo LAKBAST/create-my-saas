@@ -7,6 +7,31 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
 
 ## [Unreleased]
 
+## [1.17.2] - 2026-12-25
+
+### Security
+
+- FastAPI: el límite de peticiones cuenta por la ruta declarada, por ejemplo
+  `/organizations/{org_id}/members`, y no por la URL recibida. Antes, cambiar un
+  identificador de la URL abría un contador nuevo y permitía esquivar el límite.
+  Las rutas que no existen comparten un único contador por IP.
+- FastAPI: el inicio de sesión con OAuth (`GET /auth/oauth/{provider}/start`) usa
+  el límite estricto de `AUTH_RATE_LIMIT_*`, compartido entre proveedores.
+
+### Changed
+
+- FastAPI: las peticiones de una misma IP a una ruta con identificadores suman
+  ahora en el mismo contador, aunque sean de recursos distintos. Si tu aplicación
+  hace muchas seguidas, revisa `RATE_LIMIT_REQUESTS` antes de desplegar.
+- Plantillas: FastAPI 0.2.5.
+
+### Fixed
+
+- FastAPI: `refresh_tokens.token_hash` tiene un índice único, para que buscar una
+  sesión no recorra toda la tabla. Al actualizar un proyecto, aplica la migración
+  `20261225_0010`. Si tienes migraciones propias posteriores a `20261026_0009`,
+  comprueba `alembic heads`: si aparecen dos, únelas con `alembic merge heads`.
+
 ## [1.17.1] - 2026-12-23
 
 ### Security
@@ -678,7 +703,8 @@ Primera versión estable pública de Community.
 - Validación de manifiestos y pruebas de generación para las combinaciones de
   plantillas y extensiones compatibles.
 
-[Unreleased]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.1...HEAD
+[Unreleased]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.2...HEAD
+[1.17.2]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.1...v1.17.2
 [1.17.1]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.0...v1.17.1
 [1.17.0]: https://github.com/LAKBAST/create-my-saas/compare/v1.16.0...v1.17.0
 [1.16.0]: https://github.com/LAKBAST/create-my-saas/compare/v1.15.0...v1.16.0
