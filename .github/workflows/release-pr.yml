@@ -1,0 +1,85 @@
+name: Release pull request
+
+# Keeps one pull request with the next version. Merging it is what publishes:
+# see publish.yml.
+on:
+  push:
+    branches: [main]
+    paths: ["templates/**", "extensions/**", "packages/cli/**", "CHANGELOG.md", "package.json"]
+  workflow_dispatch:
+    inputs:
+      level:
+        description: Version level (auto is minor with an "Added" section and patch otherwise)
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-pr
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare the next release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      # Starts the checks: GitHub does not run them for pull requests opened
+      # with the workflow token.
+      actions: write
+    env:
+      BRANCH: release/next
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Write the version and the changelog
+        id: prepare
+        env:
+          LEVEL: ${{ inputs.level || 'auto' }}
+          RELEASE_PR_BODY: ${{ runner.temp }}/pull-request.md
+        run: node .github/scripts/release.mjs prepare "$LEVEL"
+      - name: Update the release pull request
+        if: steps.prepare.outputs.changed == 'true'
+        env:
+          BODY: ${{ runner.temp }}/pull-request.md
+          VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          bot='41898282+github-actions[bot]@users.noreply.github.com'
+          title="chore: Release v$VERSION"
+          number="$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')"
+
+          # Never overwrite a changelog that somebody has edited by hand.
+          if [ -n "$number" ]; then
+            git fetch --quiet origin "$BRANCH"
+            if git log --format=%ae "origin/main..FETCH_HEAD" | grep -qvxF "$bot"; then
+              echo "::warning::$BRANCH has manual commits and was not updated"
+              { echo 'Hay cambios nuevos en `main` y esta rama tiene commits manuales, así que no la he actualizado. Este sería el contenido al día:'; echo; cat "$BODY"; } > "$RUNNER_TEMP/comment.md"
+              gh pr comment "$number" --edit-last --create-if-none --body-file "$RUNNER_TEMP/comment.md"
+              exit 0
+            fi
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email "$bot"
+          git switch --quiet --force-create "$BRANCH"
+          git commit --quiet --all --message "$title"
+          git push --quiet --force origin "$BRANCH"
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "$title" --body-file "$BODY"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$BODY"
+          fi
+          gh workflow run verify.yml --ref "$BRANCH"
+          gh workflow run verify-product-models.yml --ref "$BRANCH"
