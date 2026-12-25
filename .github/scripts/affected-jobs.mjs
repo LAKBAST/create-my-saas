@@ -60,6 +60,8 @@ for (const file of files) {
   if (['packages/cli/src/cli.js', 'packages/cli/src/local-setup.js', 'packages/cli/src/demo-seed.js', 'packages/cli/test/local-setup.test.js', 'packages/cli/test/demo-seed.test.js', 'packages/cli/test/ci-selection.test.js'].includes(file)) continue;
   // The model contract has its own selected-combination workflow.
   if (['scripts/e2e-generated-projects.mjs', '.github/workflows/verify-product-models.yml', '.github/scripts/affected-product-models.mjs', '.github/scripts/affected-jobs.mjs'].includes(file)) continue;
+  // Release automation has unit tests in the always-on generator job.
+  if (['.github/scripts/release.mjs', '.github/workflows/publish.yml', '.github/workflows/release-pr.yml', 'packages/cli/test/release.test.js'].includes(file)) continue;
   // Changes to the generator, manifests, shared templates or unknown paths
   // may affect any generated combination.
   full = true;

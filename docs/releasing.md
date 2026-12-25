@@ -3,10 +3,9 @@
 El paquete npm se llama `@lakbast/create-my-saas`. Hasta `1.16.0` se publicó como
 `@soymanolo/create-my-saas`, que queda deprecado; `upgrade` sigue descargando de
 ahí las versiones antiguas. El workflow `.github/workflows/publish.yml` se activa
-al subir un tag `v*`. Valida la versión, ejecuta las comprobaciones de la
-CLI, inspecciona el contenido de npm, publica el paquete y crea la GitHub
-Release con notas generadas a partir de su sección del changelog. La excepción es el tag de
-arranque `v1.17.0`, detallado abajo.
+cuando llega a `main` una versión de `package.json` que no tiene tag. Ejecuta la
+verificación completa, publica el paquete y crea el tag y la GitHub Release con las
+notas de su sección del changelog.
 
 ## Configuración única antes de la primera publicación
 
@@ -46,8 +45,7 @@ npm publish --access public
 
 No copies el token de npm a este repositorio, a secretos de GitHub ni a un chat.
 Después de esa publicación inicial, configura el proveedor de confianza y crea
-el tag `v1.17.0`. El workflow confirma que `1.17.0` ya existe en npm y crea la
-GitHub Release sin volver a publicar. Después, las publicaciones serán
+el tag y la GitHub Release `v1.17.0`. Después, las publicaciones serán
 automáticas. Por último, depreca el paquete anterior:
 
 ```sh
@@ -56,34 +54,33 @@ npm deprecate @soymanolo/create-my-saas "Movido a @lakbast/create-my-saas"
 
 ## Crear una release
 
-Publica una nueva versión solo si cambia el contrato público de extensiones o
-si hay mejoras reales en las plantillas públicas. No publiques una versión por
-cambios internos que no afecten a esos dos ámbitos.
+Se publica una versión nueva solo si cambia el contrato público de extensiones o
+si hay mejoras reales en las plantillas o la CLI. La decisión es tuya: consiste en
+fusionar la PR de versión.
 
-1. Elige una nueva versión SemVer, actualiza `version` en `package.json` y
-   `packages/cli/package.json`, y
-   añade su sección en `CHANGELOG.md`. El workflow usará el contenido de esa
-   sección como descripción de la GitHub Release.
-2. Ejecuta localmente las mismas comprobaciones:
+1. Cuando `main` recibe cambios en las plantillas, las extensiones o la CLI, el
+   workflow **Release pull request** abre o actualiza la PR `chore: Release vX.Y.Z`
+   desde la rama `release/next`. Sube la versión de la CLI y la de cada plantilla o
+   extensión modificada, y mueve `[Unreleased]` a su sección del changelog.
+   Los cambios que solo afectan a documentación o pruebas no abren la PR.
+2. Revisa el changelog. Las PR que no escribieron nada en `[Unreleased]` aparecen
+   con su título, y la descripción de la PR las señala. Para mejorarlas, edita
+   `CHANGELOG.md` en `release/next`; desde ese momento la rama deja de actualizarse
+   sola y los cambios posteriores se indican en un comentario.
+3. Fusiona la PR con la CI en verde. **Publish CLI** repite la verificación
+   completa, publica `@lakbast/create-my-saas` con la etiqueta `latest` y crea el
+   tag `vX.Y.Z` y la GitHub Release. No hay que subir ningún tag a mano.
 
-   ```sh
-   pnpm install --frozen-lockfile
-   pnpm run validate:templates
-   pnpm test
-   npm pack --dry-run
-   ```
+La versión es *minor* si el changelog tiene una sección `### Added` y *patch* en los
+demás casos. Para otra versión, ejecuta **Release pull request** desde la pestaña
+Actions y elige el nivel justo antes de fusionar: el siguiente cambio en `main`
+vuelve a calcularlo.
 
-3. Integra el cambio de versión en `main` y crea el tag anotado con esa misma
-   versión:
+El workflow necesita que en **Settings → Actions → General** esté activada la
+opción **Allow GitHub Actions to create and approve pull requests**.
 
-   ```sh
-   git tag -a vX.Y.Z -m "Release vX.Y.Z"
-   git push origin vX.Y.Z
-   ```
-
-4. El workflow **Publish CLI** comprueba que `X.Y.Z` coincide exactamente con
-   `package.json`. Si las verificaciones pasan, publica `@lakbast/create-my-saas`
-   con la etiqueta `latest` y crea la GitHub Release `vX.Y.Z`.
+Si falla la publicación, corrige la causa y relanza los trabajos fallidos: si la
+versión ya está en npm, solo se crean el tag y la GitHub Release.
 
 No reutilices ni muevas tags publicados: npm no permite reemplazar una versión
 existente. Para corregir una release, publica una nueva versión SemVer.

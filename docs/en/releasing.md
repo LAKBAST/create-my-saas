@@ -3,11 +3,10 @@
 The npm package is called `@lakbast/create-my-saas`. Up to `1.16.0` it was
 published as `@soymanolo/create-my-saas`, which is now deprecated; `upgrade`
 still downloads the older versions from there. The
-`.github/workflows/publish.yml` workflow is triggered by pushing a `v*` tag. It
-validates the version, runs the CLI checks, inspects the npm contents,
-publishes the package and creates the GitHub Release with notes generated from
-its changelog section. The exception is the bootstrap tag `v1.17.0`, detailed
-below.
+`.github/workflows/publish.yml` workflow is triggered when a `package.json`
+version without a tag reaches `main`. It runs the full verification, publishes the
+package and creates the tag and the GitHub Release with the notes from its
+changelog section.
 
 ## One-time setup before the first release
 
@@ -47,9 +46,8 @@ npm publish --access public
 
 Do not copy the npm token into this repository, GitHub secrets or a chat.
 After that initial publish, configure the trusted publisher and create the
-`v1.17.0` tag. The workflow confirms that `1.17.0` already exists on npm and
-creates the GitHub Release without publishing again. From then on, releases
-are automatic. Finally, deprecate the old package:
+`v1.17.0` tag and GitHub Release. From then on, releases are automatic. Finally,
+deprecate the old package:
 
 ```sh
 npm deprecate @soymanolo/create-my-saas "Movido a @lakbast/create-my-saas"
@@ -57,34 +55,33 @@ npm deprecate @soymanolo/create-my-saas "Movido a @lakbast/create-my-saas"
 
 ## Creating a release
 
-Only publish a new version if the public extension contract changes or there
-are real improvements to the public templates. Do not publish a version for
-internal changes that do not affect those two areas.
+A new version is only published if the public extension contract changes or there
+are real improvements to the templates or the CLI. The decision is yours: it
+consists of merging the release pull request.
 
-1. Choose a new SemVer version, update `version` in `package.json` and
-   `packages/cli/package.json`, and add its section to `CHANGELOG.md`. The
-   workflow will use that section's content as the GitHub Release
-   description.
-2. Run the same checks locally:
+1. When `main` receives changes to the templates, the extensions or the CLI, the
+   **Release pull request** workflow opens or updates the `chore: Release vX.Y.Z`
+   PR from the `release/next` branch. It raises the version of the CLI and of each
+   modified template or extension, and moves `[Unreleased]` to its changelog
+   section. Changes that only affect documentation or tests do not open the PR.
+2. Review the changelog. PRs that wrote nothing under `[Unreleased]` appear with
+   their title, and the PR description points them out. To improve them, edit
+   `CHANGELOG.md` on `release/next`; from then on the branch is no longer updated
+   automatically and later changes are listed in a comment.
+3. Merge the PR once CI is green. **Publish CLI** repeats the full verification,
+   publishes `@lakbast/create-my-saas` with the `latest` tag and creates the
+   `vX.Y.Z` tag and the GitHub Release. There is no tag to push by hand.
 
-   ```sh
-   pnpm install --frozen-lockfile
-   pnpm run validate:templates
-   pnpm test
-   npm pack --dry-run
-   ```
+The version is a minor one if the changelog has an `### Added` section and a patch
+otherwise. For a different one, run **Release pull request** from the Actions tab
+and choose the level right before merging: the next change to `main` recalculates
+it.
 
-3. Merge the version change into `main` and create the annotated tag with that
-   same version:
+The workflow needs **Allow GitHub Actions to create and approve pull requests**
+to be enabled under **Settings → Actions → General**.
 
-   ```sh
-   git tag -a vX.Y.Z -m "Release vX.Y.Z"
-   git push origin vX.Y.Z
-   ```
-
-4. The **Publish CLI** workflow checks that `X.Y.Z` exactly matches
-   `package.json`. If the checks pass, it publishes `@lakbast/create-my-saas`
-   with the `latest` tag and creates the `vX.Y.Z` GitHub Release.
+If publishing fails, fix the cause and re-run the failed jobs: if the version is
+already on npm, only the tag and the GitHub Release are created.
 
 Do not reuse or move published tags: npm does not allow replacing an existing
 version. To fix a release, publish a new SemVer version.

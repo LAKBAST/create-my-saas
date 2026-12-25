@@ -10,6 +10,8 @@ on:
     # up even when nobody touches a template.
     - cron: "17 4 * * *"
   workflow_dispatch:
+  # publish.yml runs everything again before a version reaches npm.
+  workflow_call:
 
 permissions:
   contents: read

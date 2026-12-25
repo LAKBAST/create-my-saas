@@ -24,6 +24,11 @@ function writeJson(path, value) {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
 }
 
+// Read from the manifests, so that a release does not have to edit these tests.
+function sourceVersion(manifest) {
+  return JSON.parse(readFileSync(new URL(`../../../${manifest}`, import.meta.url), 'utf8')).version;
+}
+
 function createTestTemplates(workspace, {
   backendEnvironment = true,
   frontendEnvironment = true,
@@ -229,10 +234,10 @@ test('generates selected templates and omits local artifacts', (t) => {
 
   const metadata = JSON.parse(readFileSync(join(destination, '.create-my-saas.json'), 'utf8'));
   assert.deepEqual(metadata.templates.backend, {
-    id: 'backend:fastapi', version: '0.2.5', source: 'backend/fastapi-starter',
+    id: 'backend:fastapi', version: sourceVersion('templates/backend/fastapi-starter/template.manifest.json'), source: 'backend/fastapi-starter',
   });
   assert.deepEqual(metadata.templates.frontend, {
-    id: 'frontend:nextjs', version: '0.2.2', source: 'frontend/nextjs-starter',
+    id: 'frontend:nextjs', version: sourceVersion('templates/frontend/nextjs-starter/template.manifest.json'), source: 'frontend/nextjs-starter',
   });
   assert.deepEqual(readdirSync(workspace), ['demo']);
 });
@@ -514,7 +519,7 @@ test('generates Astro billing with NestJS and records the selected feature', (t)
   const metadata = JSON.parse(readFileSync(join(destination, '.create-my-saas.json'), 'utf8'));
   assert.equal(metadata.schemaVersion, 4);
   assert.deepEqual(metadata.extensions, [{
-    id: 'community:astro-billing', version: '1.1.1', source: 'community-astro-billing', manifestSchemaVersion: 1,
+    id: 'community:astro-billing', version: sourceVersion('extensions/community-astro-billing/extension.manifest.json'), source: 'community-astro-billing', manifestSchemaVersion: 1,
   }]);
   assert.match(readFileSync(join(destination, 'frontend', '.env.example'), 'utf8'), /^PUBLIC_POSTHOG_KEY=$/m);
   const billingLayout = readFileSync(join(destination, 'frontend', 'src', 'layouts', 'BaseLayout.astro'), 'utf8');

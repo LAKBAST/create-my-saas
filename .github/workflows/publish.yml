@@ -1,53 +1,68 @@
 name: Publish CLI
 
+# Publishes when a merge to main carries a version without a tag, which is what
+# merging the release pull request does. npm trusts this file name: renaming it
+# breaks trusted publishing.
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    paths: ["package.json"]
 
 permissions:
   contents: read
 
 concurrency:
-  group: publish-cli-${{ github.ref_name }}
+  group: publish-cli
   cancel-in-progress: false
 
 jobs:
-  verify:
-    name: Verify release ${{ github.ref_name }}
+  detect:
+    name: Detect a new version
     runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: 24
           package-manager-cache: false
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11
-      - name: Check that the tag and package versions match
-        shell: bash
+      - name: Compare the package version with the published tags
+        id: version
         run: |
-          tag_version="${GITHUB_REF_NAME#v}"
-          package_version="$(node -p "require('./package.json').version")"
-          [[ "$tag_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          test "$tag_version" = "$package_version"
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Validate template manifests
-        run: pnpm run validate:templates
-      - name: Test the CLI
-        run: pnpm test
-      - name: Inspect the package contents
-        run: npm pack --dry-run
+          version="$(node -p "require('./package.json').version")"
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$version" = "$(node -p "require('./packages/cli/package.json').version")"
+          tag="$(git ls-remote --tags origin "refs/tags/v$version")"
+          if [ -n "$tag" ]; then
+            echo "v$version is already released"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            node .github/scripts/release.mjs notes
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Verify
+    needs: detect
+    if: needs.detect.outputs.release == 'true'
+    uses: ./.github/workflows/verify.yml
 
   publish:
     name: Publish npm package and GitHub Release
-    needs: verify
+    needs: [detect, verify]
     runs-on: ubuntu-latest
     permissions:
+      # Creates the tag and the GitHub Release.
       contents: write
       id-token: write
+      # Starts release-pr.yml again.
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.detect.outputs.version }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -65,24 +80,18 @@ jobs:
               throw new Error(`npm ${process.argv[1]} does not support trusted publishing`);
             }
           ' "$npm_version"
-      - name: Confirm the bootstrap version was published manually
-        if: github.ref_name == 'v1.17.0'
-        run: test "$(npm view @lakbast/create-my-saas@1.17.0 version)" = "1.17.0"
       - name: Publish the public package through npm trusted publishing
-        if: github.ref_name != 'v1.17.0'
-        run: npm publish
-      - name: Build release description from the changelog
-        shell: bash
         run: |
-          tag_version="${GITHUB_REF_NAME#v}"
-          awk -v version="$tag_version" '
-            $0 ~ "^## \\[" version "\\]" { found = 1; next }
-            found && /^## \[/ { exit }
-            found { print }
-            END { if (!found) exit 1 }
-          ' CHANGELOG.md > release-notes.md
-          test -s release-notes.md
-      - name: Create the GitHub Release
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md
-        env:
-          GH_TOKEN: ${{ github.token }}
+          # Lets a failed run be retried when only the GitHub Release is missing.
+          if [ "$(npm view "@lakbast/create-my-saas@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "$VERSION is already on npm"
+          else
+            npm publish
+          fi
+      - name: Create the tag and the GitHub Release
+        run: |
+          node .github/scripts/release.mjs notes > "$RUNNER_TEMP/release-notes.md"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/release-notes.md"
+      # Picks up anything merged while this release was being published.
+      - name: Look for the next release
+        run: gh workflow run release-pr.yml --ref main
