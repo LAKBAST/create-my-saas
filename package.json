@@ -1,6 +1,6 @@
 {
   "name": "@lakbast/create-my-saas",
-  "version": "1.17.1",
+  "version": "1.17.2",
   "description": "Generate a SaaS project from versioned backend and frontend starter templates.",
   "license": "MIT",
   "repository": {
