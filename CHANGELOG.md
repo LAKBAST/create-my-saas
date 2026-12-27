@@ -7,6 +7,8 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
 
 ## [Unreleased]
 
+## [1.17.3] - 2026-12-28
+
 ### Security
 
 - **Aviso de seguridad: cambio de contraseña mientras se enlaza OAuth.** Si
@@ -17,6 +19,10 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
   bloquean la cuenta y comprueban que la contraseña verificada sigue vigente antes
   de cambiarla y cerrar las sesiones; si no, responden `401 INVALID_CREDENTIALS`.
   Si tienes un proyecto generado con OAuth activado, actualízalo.
+
+### Changed
+
+- Plantillas y extensiones: FastAPI 0.2.6, Fastify 0.1.3, NestJS 0.2.5.
 
 ## [1.17.2] - 2026-12-25
 
@@ -714,7 +720,8 @@ Primera versión estable pública de Community.
 - Validación de manifiestos y pruebas de generación para las combinaciones de
   plantillas y extensiones compatibles.
 
-[Unreleased]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.2...HEAD
+[Unreleased]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.3...HEAD
+[1.17.3]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.2...v1.17.3
 [1.17.2]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.1...v1.17.2
 [1.17.1]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.0...v1.17.1
 [1.17.0]: https://github.com/LAKBAST/create-my-saas/compare/v1.16.0...v1.17.0
