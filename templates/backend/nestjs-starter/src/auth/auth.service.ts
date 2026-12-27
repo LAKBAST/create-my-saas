@@ -119,10 +119,24 @@ export class AuthService {
   }
 
   async changePassword(user: User, currentPassword: string, newPassword: string): Promise<void> {
-    const secured = await this.usersService.findByEmail(user.email, true);
-    if (!secured?.passwordHash || !(await argon2.verify(secured.passwordHash, currentPassword))) throw new AppError('INVALID_CREDENTIALS', 'The current password is incorrect.', 401);
-    await this.usersService.updatePassword(user, await this.hashPassword(newPassword));
-    await this.revokeUserSessions(user.id);
+    const passwordHash = (await this.usersService.findByEmail(user.email, true))?.passwordHash;
+    if (!passwordHash || !(await argon2.verify(passwordHash, currentPassword))) throw new AppError('INVALID_CREDENTIALS', 'The current password is incorrect.', 401);
+    const newPasswordHash = await this.hashPassword(newPassword);
+    await this.dataSource.transaction(async (manager) => {
+      const users = manager.getRepository(User);
+      // Argon2 runs without a lock. Meanwhile OAuth may have cleared a password
+      // chosen before ownership was proven: recheck it under the same row lock.
+      const current = await users.findOne({
+        where: { id: user.id },
+        select: { id: true, passwordHash: true, isActive: true },
+        ...(this.dataSource.options?.type !== 'sqljs' ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+      });
+      if (!current?.isActive || current.passwordHash !== passwordHash) {
+        throw new AppError('INVALID_CREDENTIALS', 'The current password is incorrect.', 401);
+      }
+      await users.update(user.id, { passwordHash: newPasswordHash });
+      await this.revokeUserSessions(user.id, manager.getRepository(RefreshSession));
+    });
   }
 
   async requestPasswordReset(email: string): Promise<void> {
@@ -315,7 +329,7 @@ export class AuthService {
     if (!result.affected) throw new AppError(kind === 'password_reset' ? 'INVALID_RESET_TOKEN' : 'INVALID_VERIFICATION_TOKEN', kind === 'password_reset' ? 'Reset token is invalid or expired.' : 'Verification token is invalid or expired.', 400);
     return record;
   }
-  private revokeUserSessions(userId: string): Promise<unknown> { return this.sessions.update({ userId, revokedAt: IsNull() }, { revokedAt: new Date() }); }
+  private revokeUserSessions(userId: string, sessions = this.sessions): Promise<unknown> { return sessions.update({ userId, revokedAt: IsNull() }, { revokedAt: new Date() }); }
   private hashPassword(value: string): Promise<string> { return argon2.hash(value, { type: argon2.argon2id }); }
   private newOpaqueToken(): string { return randomBytes(48).toString('base64url'); }
   private hashToken(value: string): string { return createHash('sha256').update(value).digest('hex'); }
