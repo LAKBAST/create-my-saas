@@ -114,6 +114,23 @@ export class PostgresSessionRepository implements SessionRepository {
     await this.sql`update users set password_hash = ${passwordHash} where id = ${userId}`;
   }
 
+  async changeUserPassword(input: { userId: string; expectedPasswordHash: string; passwordHash: string }): Promise<boolean> {
+    return this.sql.begin(async (transaction) => {
+      // Argon2 runs without a lock. Meanwhile OAuth may have cleared a password
+      // chosen before ownership was proven: recheck it under the same row lock.
+      const users = await transaction<UserRow[]>`
+        select id, password_hash, is_active from users where id = ${input.userId} for update
+      `;
+      if (!users[0]?.is_active || users[0].password_hash !== input.expectedPasswordHash) return false;
+      await transaction`update users set password_hash = ${input.passwordHash} where id = ${input.userId}`;
+      await transaction`
+        update browser_sessions set revoked_at = now()
+        where user_id = ${input.userId} and revoked_at is null
+      `;
+      return true;
+    });
+  }
+
   async setEmailVerified(userId: string): Promise<void> {
     await this.sql`update users set email_verified = true where id = ${userId}`;
   }

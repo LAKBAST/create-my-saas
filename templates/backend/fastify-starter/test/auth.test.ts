@@ -26,6 +26,13 @@ class InMemorySessions implements SessionRepository {
   async findUserByEmail(email: string) { return [...this.users.values()].find((user) => user.email === email); }
   async findUserById(id: string) { return this.users.get(id); }
   async updateUserPassword(userId: string, passwordHash: string) { const user = this.users.get(userId); if (user) user.passwordHash = passwordHash; }
+  async changeUserPassword(input: { userId: string; expectedPasswordHash: string; passwordHash: string }) {
+    const user = this.users.get(input.userId);
+    if (!user?.isActive || user.passwordHash !== input.expectedPasswordHash) return false;
+    user.passwordHash = input.passwordHash;
+    await this.revokeSessionsForUser(user.id);
+    return true;
+  }
   async setEmailVerified(userId: string) { const user = this.users.get(userId); if (user) user.emailVerified = true; }
   async secureUnverifiedOAuthUser(userId: string) {
     const user = this.users.get(userId);
