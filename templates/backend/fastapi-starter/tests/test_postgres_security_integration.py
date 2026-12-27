@@ -779,6 +779,63 @@ class PostgresSecurityIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(await self._refresh(refresh_a))
                     self.assertIsNone(await self._refresh(refresh_b))
 
+    async def test_password_change_cannot_overwrite_a_concurrent_oauth_verification(self):
+        import httpx
+        from main import app
+        from src.core import middleware as middleware_module
+        from src.modules.auth.security.password import hash_password_async
+
+        email = "change-race@example.com"
+        with patch.object(
+            middleware_module,
+            "settings",
+            Settings(**{**middleware_module.settings.__dict__, "rate_limit_enabled": False}),
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://testserver",
+            ) as client:
+                for endpoint in ("/auth/password/change", "/users/me/password"):
+                    with self.subTest(endpoint):
+                        await self._reset_database()
+                        user = await self._create_user(
+                            email, verified=False, password_hash=await hash_password_async("password123")
+                        )
+                        # login_oauth commits the link before securing the user.
+                        # Start there, so its next commit clears the password.
+                        async with SessionLocal() as db:
+                            db.add(OAuthAccount(user_id=user.id, provider="google", provider_account_id="owner"))
+                            await db.commit()
+                            attacker, _ = await AuthService(db, UserRepository(db)).issue_session(user)
+                        results = {}
+
+                        async def verify(db):
+                            _, results["oauth"] = await AuthService(db, UserRepository(db)).login_oauth(
+                                "google",
+                                SimpleNamespace(email=email, name="Owner", provider_account_id="owner"),
+                            )
+
+                        async def change(_db):
+                            results["change"] = await client.post(
+                                endpoint,
+                                headers={"Authorization": f"Bearer {attacker['access_token']}"},
+                                json={"currentPassword": "password123", "newPassword": "attacker-pass2"},
+                            )
+
+                        self.assertEqual(await self._interleave(verify, change), [None, None])
+
+                        changed = results["change"]
+                        self.assertEqual(changed.status_code, 401)
+                        self.assertEqual(changed.json()["error"]["code"], "INVALID_CREDENTIALS")
+                        async with SessionLocal() as db:
+                            current = await db.get(User, user.id)
+                            self.assertTrue(current.email_verified)
+                            self.assertIsNone(current.password_hash)
+                        for password in ("password123", "attacker-pass2"):
+                            login = await client.post("/auth/login", json={"email": email, "password": password})
+                            self.assertEqual(login.status_code, 401)
+                        self.assertIsNotNone(await self._refresh(results["oauth"]))
+
     async def test_expired_oauth_states_are_pruned_while_valid_states_succeed(self):
         enabled_settings = Settings(**{**oauth.settings.__dict__, "oauth_enabled": True})
         environment = {

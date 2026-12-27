@@ -590,6 +590,62 @@ describe('AppController (e2e)', () => {
     await expect(auth.refresh(outcomes[0].refreshToken)).rejects.toMatchObject({ statusCode: 401 });
   }, 15_000);
 
+  (process.env.POSTGRES_INTEGRATION_TESTS === '1' ? it : it.skip).each([
+    '/auth/password/change', '/users/me/password',
+  ])('rejects a password change that OAuth verification overtakes (%s)', async (endpoint) => {
+    app.get(ConfigService).set('RATE_LIMIT_ENABLED', false);
+    const auth = app.get(AuthService);
+    const database = app.get(DataSource);
+    const http = app.getHttpServer();
+    const credentials = { email: 'change-race@example.com', password: 'password123', name: 'Race' };
+    const { accessToken } = await registerAndLogin(app, credentials);
+    const user = await database.getRepository(User).findOneByOrFail({ email: credentials.email });
+    let ready!: () => void;
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => { ready = resolve; });
+    const resume = new Promise<void>((resolve) => { release = resolve; });
+    const runner = database.createQueryRunner();
+    const commit = runner.commitTransaction.bind(runner);
+    jest.spyOn(runner, 'commitTransaction').mockImplementation(async () => {
+      ready();
+      await resume;
+      await commit();
+    });
+    const runnerSpy = jest.spyOn(database, 'createQueryRunner').mockReturnValueOnce(runner);
+    // Hold OAuth before it commits the cleared password, with the user row locked.
+    const linking = (auth as unknown as {
+      completeOAuthAuthentication: (user: User) => ReturnType<AuthService['login']>;
+    }).completeOAuthAuthentication(user);
+    let change: Promise<request.Response> | undefined;
+    try {
+      await Promise.race([paused, linking.then(() => { throw new Error('OAuth did not pause before commit.'); })]);
+      runnerSpy.mockRestore();
+      change = request(http).post(endpoint).set('Authorization', `Bearer ${accessToken}`)
+        .send({ currentPassword: credentials.password, newPassword: 'attacker-pass2' })
+        .then((response) => response);
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        const rows: unknown[] = await database.query(`SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+        if (rows.length) break;
+        if (Date.now() > deadline) throw new Error('The password change did not wait for OAuth.');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    } finally {
+      release();
+      await Promise.allSettled([linking, change]);
+    }
+
+    const changed = await change;
+    expect([changed.status, changed.body.error?.code]).toEqual([401, 'INVALID_CREDENTIALS']);
+    const [current] = await database.query('SELECT password_hash, email_verified FROM users WHERE id = $1', [user.id]);
+    expect(current).toEqual({ password_hash: null, email_verified: true });
+    for (const password of [credentials.password, 'attacker-pass2']) {
+      await request(http).post('/auth/login').send({ email: credentials.email, password }).expect(401);
+    }
+    await expect(auth.refresh((await linking).refreshToken)).resolves.toHaveProperty('refreshToken');
+  }, 15_000);
+
   it('persists an S256 PKCE state in PostgreSQL and permits exactly one OAuth callback', async () => {
     const config = app.get(ConfigService);
     config.set('OAUTH_ENABLED', true);

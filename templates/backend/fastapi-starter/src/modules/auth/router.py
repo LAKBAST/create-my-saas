@@ -8,9 +8,10 @@ from src.core.email import EmailDeliveryError
 from src.core.exceptions import AppError
 from src.db.database import get_db
 from src.modules.auth.dependencies import get_user_repository
-from src.modules.auth.security.password import hash_password_async, verify_password_async
+from src.modules.auth.security.password import hash_password_async
 from src.modules.auth.security.tokens import get_current_user
 from src.modules.auth.service import AuthService
+from src.modules.users import service as user_service
 from src.modules.users.model import TokenPurpose, User
 from src.modules.users.repository import UserRepository
 from src.modules.users.schemas import (
@@ -246,19 +247,7 @@ async def change_password(
     db: AsyncSession = Depends(get_db),
     users: UserRepository = Depends(get_user_repository),
 ):
-    if not current_user.password_hash or not await verify_password_async(
-        payload.current_password,
-        current_user.password_hash,
-    ):
-        raise AppError(
-            "Current password is incorrect.",
-            code="INVALID_CREDENTIALS",
-            status_code=401,
-        )
-
-    current_user.password_hash = await hash_password_async(payload.new_password)
-    await users.save(current_user)
-    await get_auth_service(db, users).revoke_all(current_user.id)
+    await user_service.change_password(payload, current_user, db, users)
     response = Response(status_code=204)
     clear_session_cookies(response)
     return response

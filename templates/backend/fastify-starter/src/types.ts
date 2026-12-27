@@ -53,6 +53,8 @@ export interface SessionRepository {
   findUserByEmail(email: string): Promise<StoredUser | undefined>;
   findUserById(id: string): Promise<StoredUser | undefined>;
   updateUserPassword(userId: string, passwordHash: string): Promise<void>;
+  /** Replaces the password and revokes every session, unless the verified hash is no longer current. */
+  changeUserPassword(input: { userId: string; expectedPasswordHash: string; passwordHash: string }): Promise<boolean>;
   setEmailVerified(userId: string): Promise<void>;
   /** Atomically clear untrusted credentials and sessions before OAuth verification. */
   secureUnverifiedOAuthUser(userId: string): Promise<void>;

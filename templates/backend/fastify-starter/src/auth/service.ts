@@ -90,11 +90,15 @@ export class AuthService {
   }
 
   async changePassword(user: StoredUser, currentPassword: string, newPassword: string): Promise<void> {
-    if (!user.passwordHash || !(await argon2.verify(user.passwordHash, currentPassword))) {
+    const verifiedHash = user.passwordHash;
+    if (!verifiedHash || !(await argon2.verify(verifiedHash, currentPassword))
+      || !(await this.repository.changeUserPassword({
+        userId: user.id,
+        expectedPasswordHash: verifiedHash,
+        passwordHash: await argon2.hash(newPassword, { type: argon2.argon2id }),
+      }))) {
       throw new AppError(401, 'INVALID_CREDENTIALS', 'The current password is incorrect.');
     }
-    await this.repository.updateUserPassword(user.id, await argon2.hash(newPassword, { type: argon2.argon2id }));
-    await this.repository.revokeSessionsForUser(user.id);
   }
 
   async requestPasswordReset(email: string): Promise<void> {

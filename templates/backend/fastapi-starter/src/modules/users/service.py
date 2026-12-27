@@ -41,18 +41,28 @@ async def change_password(
     db: AsyncSession,
     users: UserRepository,
 ) -> None:
-    if not current_user.password_hash or not await verify_password_async(
+    invalid_credentials = AppError(
+        "Current password is incorrect.",
+        code="INVALID_CREDENTIALS",
+        status_code=401,
+    )
+    verified_hash = current_user.password_hash
+    if not verified_hash or not await verify_password_async(
         payload.current_password,
-        current_user.password_hash,
+        verified_hash,
     ):
-        raise AppError(
-            "Current password is incorrect.",
-            code="INVALID_CREDENTIALS",
-            status_code=401,
-        )
-    current_user.password_hash = await hash_password_async(payload.new_password)
-    await users.save(current_user)
-    await AuthService(db, users).revoke_all(current_user.id)
+        raise invalid_credentials
+    new_hash = await hash_password_async(payload.new_password)
+
+    # Argon2 runs without a lock. Meanwhile OAuth may have cleared a password
+    # chosen before ownership was proven: recheck it under the same row lock.
+    user = await users.get_user_by_id_for_update(current_user.id)
+    if not user or not user.is_active or user.password_hash != verified_hash:
+        await db.rollback()
+        raise invalid_credentials
+    user.password_hash = new_hash
+    # Commits the new password and the revocation in one transaction.
+    await AuthService(db, users).revoke_all(user.id)
 
 
 async def deactivate(current_user: User, db: AsyncSession) -> None:
