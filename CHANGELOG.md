@@ -7,6 +7,17 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
 
 ## [Unreleased]
 
+### Security
+
+- **Aviso de seguridad: cambio de contraseña mientras se enlaza OAuth.** Si
+  alguien registraba una cuenta con un correo ajeno sin verificar y cambiaba la
+  contraseña justo cuando la persona titular entraba por primera vez con Google o
+  GitHub, la contraseña nueva sustituía al borrado que hace OAuth: conservaba el
+  acceso y cerraba la sesión de la persona titular. Ahora FastAPI, NestJS y Fastify
+  bloquean la cuenta y comprueban que la contraseña verificada sigue vigente antes
+  de cambiarla y cerrar las sesiones; si no, responden `401 INVALID_CREDENTIALS`.
+  Si tienes un proyecto generado con OAuth activado, actualízalo.
+
 ## [1.17.2] - 2026-12-25
 
 ### Security
