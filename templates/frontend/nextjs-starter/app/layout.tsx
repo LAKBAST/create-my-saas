@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { Panel } from "./components/panel";
 import { Providers } from "./providers";
 import { PRODUCT_NAME } from "./lib/brand";
 
@@ -37,5 +38,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
-  return <html lang="es"><body><Providers>{children}</Providers></body></html>;
+  return <html lang="es"><body><Providers><Panel>{children}</Panel></Providers></body></html>;
 }

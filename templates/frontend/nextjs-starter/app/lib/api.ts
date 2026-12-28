@@ -97,6 +97,9 @@ function getCookie(name: string): string | undefined {
     .find(([key]) => key === name)?.[1];
 }
 
+/** The CSRF cookie lives as long as the session, so with it there most likely is one. */
+export const sessionExpected = () => getCookie(csrfCookieName) !== undefined;
+
 function normaliseUser(input: UserWire): User {
   return {
     id: String(input.id),

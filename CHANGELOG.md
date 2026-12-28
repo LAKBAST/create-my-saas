@@ -19,6 +19,14 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
 
 ### Fixed
 
+- Next.js: las secciones del panel comparten un solo marco, que ya no se vuelve a
+  montar al cambiar de una a otra. Al pulsar, el menú se marca al momento y, si la
+  sección tarda, se ve su hueco de carga en vez de la anterior. Al recargar o volver
+  atrás se recupera la posición, y `/login` ya no enseña el formulario si hay una
+  sesión iniciada. Las páginas y los módulos que se envuelven en
+  `<ProtectedPage><AppShell>` siguen funcionando. Si `upgrade` deja conflictos o
+  tienes páginas sin menú en esas carpetas, consulta
+  [Actualizar un proyecto generado](./docs/upgrading.md).
 - FastAPI y Fastify: usar un token de sesión anulado, por ejemplo al enlazar OAuth,
   restablecer la contraseña o cerrar sesión, ya no cierra las sesiones nuevas de la
   persona titular. Solo las cierra un token que ya se había renovado, como en NestJS.

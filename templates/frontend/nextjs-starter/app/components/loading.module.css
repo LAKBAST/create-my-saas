@@ -1,0 +1,11 @@
+.row, .title { display: grid; }
+.row { gap: 9px; padding: 17px 20px; border-top: 1px solid var(--line); }
+.row:first-of-type { border-top: 0; }
+.row i, .title i { display: block; height: 12px; border-radius: 6px; background: var(--surface-hover); }
+.row i:first-child { width: min(38%, 220px); }
+.row i:last-child { width: min(72%, 460px); }
+
+/* As tall as a heading with its lead, so nothing jumps when they arrive. */
+.title { gap: 14px; padding: 4px 0; }
+.title i:first-child { width: min(64%, 280px); height: 22px; }
+.title i:last-child { width: min(90%, 480px); }

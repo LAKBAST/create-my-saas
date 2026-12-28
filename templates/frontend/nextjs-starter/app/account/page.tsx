@@ -2,8 +2,6 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { AppShell } from "../components/app-shell";
-import { ProtectedPage } from "../components/protected-page";
 import { useAuth } from "../components/auth-provider";
 import { api, ApiError } from "../lib/api";
 import styles from "../product.module.css";
@@ -41,7 +39,7 @@ export default function AccountPage() {
     finally { setSending(false); }
   }
 
-  return <ProtectedPage><AppShell><section className={styles.content}>
+  return <section className={styles.content}>
     <header><p className={styles.eyebrow}>Cuenta</p><h1>Perfil</h1><p className={styles.lead}>Tu identidad y el estado de verificación de esta sesión.</p></header>
     {notice && <p className="notice" role="status">{notice}</p>}
     <section className={styles.panel} aria-labelledby="profile">
@@ -67,5 +65,5 @@ export default function AccountPage() {
     <section className={styles.panel} aria-labelledby="session">
       <div className={styles.panelHeader}><div><h2 id="session">Sesión</h2><p>Cierra la sesión en este navegador.</p></div><button type="button" className="btn btn-secondary" onClick={() => void signOut()}>Cerrar sesión</button></div>
     </section>
-  </section></AppShell></ProtectedPage>;
+  </section>;
 }
