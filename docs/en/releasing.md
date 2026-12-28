@@ -70,7 +70,9 @@ consists of merging the release pull request.
    automatically and later changes are listed in a comment.
 3. Merge the PR once CI is green. **Publish CLI** repeats the full verification,
    publishes `@lakbast/create-my-saas` with the `latest` tag and creates the
-   `vX.Y.Z` tag and the GitHub Release. There is no tag to push by hand.
+   `vX.Y.Z` tag and the GitHub Release. There is no tag to push by hand. When it
+   finishes, it publishes the website again, which takes the new version's
+   documentation from the tag.
 
 The version is a minor one if the changelog has an `### Added` section and a patch
 otherwise. For a different one, run **Release pull request** from the Actions tab

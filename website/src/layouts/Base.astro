@@ -3,6 +3,7 @@ import '../styles/global.css';
 import LogoSprite from '../components/LogoSprite.astro';
 import Search from '../components/Search.astro';
 import { docLinks, docUrl, site, url } from '../data/site';
+import { latest, type DocsVersion } from '../data/versions';
 import { htmlLang, langFromPath, langs, lp, ogLocale, ui } from '../data/i18n';
 import interTight from '@fontsource-variable/inter-tight/files/inter-tight-latin-wght-normal.woff2?url';
 
@@ -11,26 +12,37 @@ interface Props {
 	description?: string;
 	/** La misma página en el otro idioma, sin el prefijo de despliegue. Por defecto, su portada. */
 	alternate?: string;
+	/** Versión de la documentación. Por defecto, la última. */
+	version?: DocsVersion;
+	/**
+	 * En las versiones que no son la última: la página equivalente de la última,
+	 * sin el prefijo de despliegue. Sin ella, la página no se indexa.
+	 */
+	canonicalPath?: string;
+	/** Etiqueta del enlace de idioma cuando no lleva a la misma versión. */
+	alternateLabel?: string;
 }
 
 const current = Astro.url.pathname;
 const lang = langFromPath(current);
 const other = langs.find((code) => code !== lang)!;
 const t = ui[lang];
-const { title, description = t.description, alternate = lp(other) } = Astro.props;
+const { title, description = t.description, alternate = lp(other), version = latest, canonicalPath, alternateLabel = t.switchLang } = Astro.props;
 const fullTitle = title === site.name ? `${site.name} — ${t.tagline}` : `${title} — ${site.name}`;
-const canonical = new URL(current, Astro.site).toString();
+const canonical = new URL(canonicalPath === undefined ? current : url(canonicalPath), Astro.site).toString();
+const noindex = !version.latest && canonicalPath === undefined;
 const alternateHref = url(alternate);
-// hreflang solo cuando la página tiene traducción; el 404 no la tiene.
-const alternates = Astro.props.alternate === undefined ? [] : [
+// hreflang solo cuando la página tiene traducción (el 404 no la tiene) y es la canónica.
+const alternates = Astro.props.alternate === undefined || !version.latest ? [] : [
 	{ lang, href: canonical },
 	{ lang: other, href: new URL(alternateHref, Astro.site).toString() },
 	{ lang: 'x-default', href: lang === 'es' ? canonical : new URL(alternateHref, Astro.site).toString() },
 ];
 const home = url(lp(lang));
 const proHref = url(lp(lang, 'pro/'));
-const docsHome = docUrl(lang, docLinks.home);
-const quickStart = docUrl(lang, docLinks.quickStart);
+// La cabecera y el pie no sacan al lector de la versión que está viendo.
+const docsHome = docUrl(lang, docLinks.home, version);
+const quickStart = docUrl(lang, docLinks.quickStart, version);
 const nav = [
 	{ href: docsHome, label: t.docs, active: current !== home && current !== quickStart && current !== proHref },
 	{ href: quickStart, label: 'Quick start', active: current === quickStart },
@@ -55,7 +67,7 @@ const favicons = { light: url('favicon_claro.svg'), dark: url('favicon_oscuro.sv
 		<link rel="preload" href={interTight} as="font" type="font/woff2" crossorigin />
 		<style is:inline set:html={fontFaces}></style>
 		<meta name="description" content={description} />
-		<link rel="canonical" href={canonical} />
+		{noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
 		{alternates.map((item) => <link rel="alternate" hreflang={item.lang} href={item.href} />)}
 		<link id="site-favicon" rel="icon" type="image/svg+xml" href={favicons.light} />
 		<meta property="og:type" content="website" />
@@ -119,7 +131,8 @@ const favicons = { light: url('favicon_claro.svg'), dark: url('favicon_oscuro.sv
 			})();
 		</script>
 	</head>
-	<body>
+	{/* La búsqueda filtra por este valor para no mezclar versiones. */}
+	<body data-pagefind-filter={`version:${version.id}`}>
 		<LogoSprite />
 		<a class="skip-link" href="#contenido">{t.skip}</a>
 		<header class="site-header">
@@ -136,8 +149,8 @@ const favicons = { light: url('favicon_claro.svg'), dark: url('favicon_oscuro.sv
 					))}
 				</nav>
 				<div class="header-actions">
-					<Search lang={lang} />
-					<a class="lang-switch" href={alternateHref} hreflang={htmlLang[other]} lang={htmlLang[other]} aria-label={t.switchLang}>{t.switchLabel}</a>
+					<Search lang={lang} version={version} />
+					<a class="lang-switch" href={alternateHref} hreflang={htmlLang[other]} lang={htmlLang[other]} aria-label={alternateLabel}>{t.switchLabel}</a>
 					<button class="theme-toggle" type="button" data-theme-toggle aria-label={t.themeDark} aria-pressed="false">
 						<span class="theme-toggle-icon" aria-hidden="true"></span>
 						<span class="theme-toggle-label">{t.dark}</span>
@@ -182,8 +195,8 @@ const favicons = { light: url('favicon_claro.svg'), dark: url('favicon_oscuro.sv
 				<div class="footer-links">
 					<a href={docsHome}>{t.docs}</a>
 					<a href={quickStart}>Quick start</a>
-					<a href={docUrl(lang, docLinks.cli)}>{t.cliReference}</a>
-					<a href={docUrl(lang, docLinks.templates)}>{t.templates}</a>
+					<a href={docUrl(lang, docLinks.cli, version)}>{t.cliReference}</a>
+					<a href={docUrl(lang, docLinks.templates, version)}>{t.templates}</a>
 					<a href={proHref}>Pro</a>
 				</div>
 				<div class="footer-links">
@@ -191,7 +204,7 @@ const favicons = { light: url('favicon_claro.svg'), dark: url('favicon_oscuro.sv
 					<a href={site.npm}>npm</a>
 					<a href={`${site.repo}/blob/main/CHANGELOG.md`}>Changelog</a>
 					<a href={`${site.repo}/issues/new/choose`}>{t.reportIssue}</a>
-					<a href={docUrl(lang, docLinks.contributing)}>{t.contribute}</a>
+					<a href={docUrl(lang, docLinks.contributing, version)}>{t.contribute}</a>
 				</div>
 			</div>
 			<div class="shell footer-bottom"><span>© {new Date().getFullYear()} LAKBAST</span><span>{t.license}</span></div>

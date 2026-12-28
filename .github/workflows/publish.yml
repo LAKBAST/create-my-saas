@@ -58,7 +58,7 @@ jobs:
       # Creates the tag and the GitHub Release.
       contents: write
       id-token: write
-      # Starts release-pr.yml again.
+      # Starts release-pr.yml and docs.yml.
       actions: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -95,3 +95,6 @@ jobs:
       # Picks up anything merged while this release was being published.
       - name: Look for the next release
         run: gh workflow run release-pr.yml --ref main
+      # The website takes the documentation of this version from its new tag.
+      - name: Publish the documentation website
+        run: gh workflow run docs.yml --ref main

@@ -11,7 +11,8 @@ export default defineConfig({
 	site,
 	base,
 	trailingSlash: 'always',
-	integrations: [sitemap()],
+	// Solo la última versión de la documentación va en el sitemap.
+	integrations: [sitemap({ filter: (page) => !/\/(?:v\d+\.\d+|next)\//.test(page) })],
 	markdown: {
 		// Cada token lleva su color claro y oscuro; global.css elige según el tema.
 		shikiConfig: {

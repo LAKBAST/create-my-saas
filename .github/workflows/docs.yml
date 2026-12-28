@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
     paths: ["website/**", "docs/**", "CONTRIBUTING.md", ".github/workflows/docs.yml"]
+  # publish.yml starts it after creating a tag: the documentation of each version
+  # comes from its tag, and tags created with the workflow token trigger nothing.
   workflow_dispatch:
 
 permissions:
@@ -21,6 +23,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          # The website includes the documentation of every released version.
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: 24

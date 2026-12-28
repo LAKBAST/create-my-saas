@@ -2,7 +2,13 @@ node_modules/
 dist/
 .astro/
 
-# Generado por scripts/sync-docs.mjs a partir de ../docs y ../docs/en
-src/content/docs/referencia/*
-src/content/docs/en/reference/
+# Generado por scripts/sync-docs.mjs a partir de las etiquetas y del árbol actual
+.generated/
+src/data/versions.json
 public/schemas/
+public/next/
+public/v[0-9]*/
+
+# Copias que dejaban las versiones anteriores de sync-docs
+src/content/docs/referencia/
+src/content/docs/en/reference/

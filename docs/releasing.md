@@ -69,7 +69,8 @@ fusionar la PR de versión.
    sola y los cambios posteriores se indican en un comentario.
 3. Fusiona la PR con la CI en verde. **Publish CLI** repite la verificación
    completa, publica `@lakbast/create-my-saas` con la etiqueta `latest` y crea el
-   tag `vX.Y.Z` y la GitHub Release. No hay que subir ningún tag a mano.
+   tag `vX.Y.Z` y la GitHub Release. No hay que subir ningún tag a mano. Al terminar
+   vuelve a publicar la web, que toma del tag la documentación de la versión nueva.
 
 La versión es *minor* si el changelog tiene una sección `### Added` y *patch* en los
 demás casos. Para otra versión, ejecuta **Release pull request** desde la pestaña

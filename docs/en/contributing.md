@@ -103,8 +103,11 @@ generated-project matrix.
   add an entry under `[Unreleased]` in [`CHANGELOG.md`](../../CHANGELOG.md).
 - The website documentation comes from `docs/`. Always edit `docs/*.md` and
   its English translation in `docs/en/*.md`, never the copies in
-  `website/src/content/docs/`, which are generated at build time. The website
-  does not build if any page is missing its translation.
+  `website/.generated/`, which are generated at build time. The website does not
+  build if any page is missing its translation.
+- The website shows the documentation of each published version, taken from its
+  tag: fetch the tags with `git fetch --tags` before building it. Your changes
+  appear under `/next/`, as “Unreleased”, and move to the root with the next version.
 - On your first PR, CI waits for a team member to approve it before running.
 
 ## Releases

@@ -5,7 +5,8 @@
   "scripts": {
     "sync-docs": "node scripts/sync-docs.mjs",
     "dev": "npm run sync-docs && astro dev",
-    "build": "npm run sync-docs && astro build && pagefind --site dist",
+    "build": "npm run sync-docs && astro build && pagefind --site dist && npm run check-links",
+    "check-links": "node scripts/check-links.mjs",
     "preview": "astro preview"
   },
   "dependencies": {

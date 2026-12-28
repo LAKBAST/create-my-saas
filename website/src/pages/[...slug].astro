@@ -1,50 +1,79 @@
 ---
 import { getCollection, render } from 'astro:content';
 import Base from '../layouts/Base.astro';
-import { docsNav, docUrl, site } from '../data/site';
-import { langs, lp, ui } from '../data/i18n';
+import VersionSwitch from '../components/VersionSwitch.astro';
+import { docLinks, docPath, url } from '../data/site';
+import { langs, ui } from '../data/i18n';
+import { latest, samePage, switchTarget, versions, type DocsPage } from '../data/versions';
 import { referenceDescription } from '../data/descriptions';
 
 // Cada página se publica en español en /<ruta>/ y su traducción en /en/<ruta en inglés>/.
+// Las versiones que no son la última llevan su prefijo: /v1.16/<ruta>/ y /en/v1.17/<ruta>/.
 export async function getStaticPaths() {
 	const entries = await getCollection('docs');
 	const byId = new Map(entries.map((entry) => [entry.id, entry]));
-	return langs.flatMap((lang) => {
-		const other = langs.find((code) => code !== lang)!;
-		const id = (page: (typeof docsNav)[number]['items'][number]) => lp(lang, page[lang]);
-		const order = docsNav.flatMap((group) => group.items.map((page) => ({ page, group: group.label[lang] })));
-		for (const { page } of order) {
-			if (!byId.has(id(page))) throw new Error(`El índice cita "${id(page)}", pero no existe src/content/docs/${id(page)}.md`);
-		}
-		const link = (page: (typeof order)[number]['page']) => ({ href: docUrl(lang, page), title: byId.get(id(page))!.data.title });
+	return versions.flatMap((version) => langs.flatMap((lang) => {
+		const entryOf = (page: DocsPage) => {
+			const id = `${version.id}/${lang}/${page[lang]}`;
+			const entry = byId.get(id);
+			if (!entry) throw new Error(`El índice cita "${id}", pero sync-docs no la ha generado`);
+			return entry;
+		};
+		const nav = version.nav
+			.map((group) => ({ label: group.label[lang], items: group.items.filter((page) => page[lang]) }))
+			.filter((group) => group.items.length);
+		const order = nav.flatMap((group) => group.items.map((page) => ({ page, group: group.label })));
+		const link = (page: DocsPage) => ({ href: url(docPath(lang, page[lang]!, version)), title: entryOf(page).data.title });
 		return order.map(({ page, group }, index) => ({
-			params: { slug: id(page) },
+			params: { slug: docPath(lang, page[lang]!, version).replace(/\/$/, '') },
 			props: {
+				version,
 				lang,
-				entry: byId.get(id(page))!,
+				page,
+				entry: entryOf(page),
 				group,
-				alternate: lp(other, `${page[other]}/`),
 				prev: order[index - 1] && link(order[index - 1].page),
 				next: order[index + 1] && link(order[index + 1].page),
-				nav: docsNav.map((navGroup) => ({
-					label: navGroup.label[lang],
+				nav: nav.map((navGroup) => ({
+					label: navGroup.label,
 					items: navGroup.items.map((item) => ({ ...link(item), current: item === page })),
 				})),
 			},
 		}));
-	});
+	}));
 }
 
-const { lang, entry, group, alternate, prev, next, nav } = Astro.props;
+const { version, lang, page, entry, group, prev, next, nav } = Astro.props;
 const t = ui[lang];
+const other = langs.find((code) => code !== lang)!;
 const { Content, headings } = await render(entry);
 const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
-const editUrl = entry.data.editUrl ?? `${site.repo}/edit/main/website/${entry.filePath}`;
+const { title } = entry.data;
+
+// La página equivalente de la última versión: la canónica y la del aviso.
+const current = samePage(latest, page)?.[lang];
+const latestHref = url(docPath(lang, current ?? docLinks.home[lang]));
+// Si esta versión no está traducida, el enlace de idioma lleva a la última.
+const translated = page[other];
+const latestOther = switchTarget(latest, page, other);
+const alternate = translated ? docPath(other, translated, version) : docPath(latestOther.lang, latestOther.path);
+const versionName = version.id === 'next' ? t.versionNext : version.id;
+const description = entry.data.description ?? referenceDescription(lang, page[lang]!);
+// Solo se exige en lo que aún se puede corregir: lo publicado sale de su etiqueta.
+if (!description && version.id === 'next') throw new Error(`Falta la meta descripción de "${page[lang]}" (${lang}) en src/data/descriptions.ts`);
 ---
 
-<Base title={entry.data.title} description={entry.data.description ?? referenceDescription(lang, entry.id)} alternate={alternate}>
+<Base
+	title={version.latest ? title : `${title} (${versionName})`}
+	description={description}
+	alternate={alternate}
+	alternateLabel={translated ? undefined : t.switchLangLatest}
+	version={version}
+	canonicalPath={version.latest || !current ? undefined : docPath(lang, current)}
+>
 	<div class="shell docs">
 		<aside class="docs-sidebar" aria-label={t.docs}>
+			<VersionSwitch lang={lang} version={version} page={page} />
 			<nav class="docs-nav-groups">
 				{nav.map((navGroup) => (
 					<div class="docs-nav-group">
@@ -64,7 +93,7 @@ const editUrl = entry.data.editUrl ?? `${site.repo}/edit/main/website/${entry.fi
 				<summary>
 					<span class="docs-nav-mobile-label">
 						<small>{group}</small>
-						<span>{entry.data.title}</span>
+						<span>{title}</span>
 					</span>
 					<span class="docs-nav-mobile-action">{t.index} <span class="plus-icon" aria-hidden="true"></span></span>
 				</summary>
@@ -94,9 +123,26 @@ const editUrl = entry.data.editUrl ?? `${site.repo}/edit/main/website/${entry.fi
 				</div>
 			</details>
 
+			<VersionSwitch lang={lang} version={version} page={page} class="version-switch-mobile" />
+
+			{!version.latest && (
+				<aside class="version-notice" aria-label={t.version}>
+					<p>
+						{version.id === 'next' ? t.versionUnreleased : t.versionOld.replace('{version}', version.id)}{' '}
+						<a href={latestHref}>{t.versionGoLatest.replace('{latest}', latest.id)}</a>
+					</p>
+					{!translated && lang === 'es' && (
+						<p lang="en">
+							These docs are only available in Spanish.{' '}
+							<a href={url(alternate)} hreflang="en">Read the latest in English</a>
+						</p>
+					)}
+				</aside>
+			)}
+
 			<header class="docs-header" data-pagefind-body>
 				<span class="eyebrow" data-pagefind-meta="group">{group}</span>
-				<h1>{entry.data.title}</h1>
+				<h1>{title}</h1>
 				{entry.data.description && <p>{entry.data.description}</p>}
 			</header>
 
@@ -104,13 +150,15 @@ const editUrl = entry.data.editUrl ?? `${site.repo}/edit/main/website/${entry.fi
 				<Content />
 			</div>
 
-			<a class="docs-edit" href={editUrl} target="_blank" rel="noopener">
-				<div>
-					<strong>{t.editTitle}</strong>
-					<span>{t.editText}</span>
-				</div>
-				<span class="arrow" aria-hidden="true">↗</span>
-			</a>
+			{entry.data.editUrl && (
+				<a class="docs-edit" href={entry.data.editUrl} target="_blank" rel="noopener">
+					<div>
+						<strong>{t.editTitle}</strong>
+						<span>{t.editText}</span>
+					</div>
+					<span class="arrow" aria-hidden="true">↗</span>
+				</a>
+			)}
 
 			<nav class="docs-pager" aria-label={t.pagination}>
 				{prev && <a class="prev" href={prev.href}><small>{t.prev}</small><span>{prev.title}</span></a>}
