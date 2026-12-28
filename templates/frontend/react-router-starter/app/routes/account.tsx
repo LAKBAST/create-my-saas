@@ -1,7 +1,5 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
-import { AppShell } from "../components/app-shell";
-import { ProtectedRoute } from "../components/protected-route";
 import { useAuth } from "../lib/auth-context";
 import { api, ApiError } from "../lib/api.client";
 import { privatePageMetadata } from "../lib/seo";
@@ -9,7 +7,7 @@ import styles from "../product.module.css";
 
 export function meta() { return privatePageMetadata({ title: "Cuenta", description: "Gestiona el perfil de tu cuenta.", path: "/account" }); }
 
-function Account() {
+export default function Account() {
   const { user, resendVerification, signOut, getAccessToken } = useAuth();
   const navigate = useNavigate();
   const [notice, setNotice] = useState<string>();
@@ -75,5 +73,3 @@ function Account() {
     </section>
   </section>;
 }
-
-export default function AccountRoute() { return <ProtectedRoute><AppShell><Account /></AppShell></ProtectedRoute>; }

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { AppShell } from "../components/app-shell";
 import { CreateOrganization } from "../components/create-organization";
 import { Icon } from "../components/icons";
-import { ProtectedRoute } from "../components/protected-route";
+import { SectionLoading } from "../components/section-loading";
 import { api, type BillingConfiguration, type BillingSubscription, type Organization, type WorkspaceContext } from "../lib/api.client";
 import { useAuth } from "../lib/auth-context";
 import { privatePageMetadata } from "../lib/seo";
@@ -24,10 +23,9 @@ export function meta() { return privatePageMetadata({ title: "Facturación", des
 
 export default function BillingRoute() {
   const { user } = useAuth();
-  return <ProtectedRoute><AppShell><Billing key={user?.id} /></AppShell></ProtectedRoute>;
+  return <Billing key={user?.id} />;
 }
 
-// Rendered inside ProtectedRoute so its effects run only once the session is restored.
 function Billing() {
   const { getAccessToken } = useAuth();
   const mounted = useRef(false);
@@ -117,7 +115,7 @@ function Billing() {
       <dl className={styles.rows}><div><dt>Gestión</dt><dd>Cambia de plan, actualiza el método de pago o descarga facturas.</dd>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => void redirect("portal")} disabled={!configuration?.configured || Boolean(pending)}>{pending === "portal" ? "Abriendo…" : "Gestionar suscripción"}</button></div></dl>
     </section>}
-    {loading && organizationId && <p className={styles.lead}>Cargando facturación…</p>}
+    {loading && <SectionLoading />}
     {!loading && configuration?.configured && <>
       <h2 className={styles.sectionTitle}>Planes disponibles</h2>
       <div className={styles.grid}>{configuration.plans.map((plan) => {

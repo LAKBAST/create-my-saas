@@ -1,7 +1,12 @@
 ---
 import AuthPage from '../../components/AuthPage.astro';
+const csrfCookie = import.meta.env.PUBLIC_CSRF_COOKIE_NAME ?? 'csrf_token';
 ---
 <AuthPage title="Iniciar sesión" description="Accede a tu espacio de trabajo.">
+  <!-- The API sets this cookie next to the session: with it, the form waits until auth.ts checks the session. -->
+  <script is:inline define:vars={{ csrfCookie }}>
+    if (document.cookie.split(';').some((cookie) => cookie.trim().startsWith(`${csrfCookie}=`))) document.documentElement.dataset.checkingSession = '';
+  </script>
   <h1>Inicia sesión</h1><p>Accede a tu espacio de trabajo.</p>
   <form data-auth-form="login"><label>Correo electrónico<input name="email" type="email" autocomplete="email" placeholder="tu@empresa.com" required /></label><label>Contraseña<input name="password" type="password" autocomplete="current-password" placeholder="••••••••" required /></label><p data-form-status class="form-status" role="status"></p><button type="submit">Iniciar sesión</button></form>
   <div class="oauth" data-oauth hidden><p class="divider">o continúa con</p><p data-oauth-status class="form-status" role="status"></p><div class="oauth-actions"><button type="button" class="secondary-button" data-oauth-provider="google">Google</button><button type="button" class="secondary-button" data-oauth-provider="github">GitHub</button></div></div>

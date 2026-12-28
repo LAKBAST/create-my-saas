@@ -93,6 +93,13 @@ Consulta también [los modelos de producto](./product-models.md) y [el contrato 
 
 En la nueva plantilla Next.js, `/` es pública y el panel anterior vive en `/app`. Revisa enlaces, marcadores, pruebas y redirecciones personalizadas. Para conservar el comportamiento anterior, sustituye `app/page.tsx` por el panel protegido de `app/app/page.tsx`, ajusta sus imports al directorio raíz y cambia la navegación y el destino predeterminado tras login de `/app` a `/`. Mantén una copia de tus cambios antes de ejecutar upgrade y resuelve cualquier conflicto manualmente.
 
+## React Router: un solo marco para el panel
+
+Las secciones del panel cuelgan de `layout("routes/panel.tsx", …)` en `app/routes.ts` y ya no llevan `<ProtectedRoute><AppShell>`. Las páginas propias que se envuelven ellas mismas siguen funcionando, dentro o fuera de esa ruta.
+
+- Si `upgrade` deja un conflicto en `app/routes.ts`, conserva el `layout(…)`: pone el menú y comprueba la sesión. Añade tus rutas dentro, o fuera si se envuelven ellas mismas.
+- Si deja un conflicto en una sección, conserva tu contenido: funciona con o sin los envoltorios.
+
 ## Next.js: un solo marco para el panel
 
 Las páginas que cuelgan de `app/app`, `app/billing`, `app/settings`, `app/account` y `app/admin` comparten ahora un marco que pone `app/components/panel.tsx` desde el layout raíz, y ya no llevan `<ProtectedPage><AppShell>`. `upgrade` aplica el cambio, y tus páginas y los módulos Pro que se envuelven ellos mismos siguen funcionando sin tocarlos.

@@ -108,6 +108,21 @@ PostHog está incluido pero permanece inactivo hasta configurar `VITE_POSTHOG_KE
 
 ## Extenderla
 
+Para añadir una sección privada, crea su ruta dentro de `layout("routes/panel.tsx", …)`
+en `app/routes.ts` y su entrada de menú en `app/components/app-shell.tsx`. La ruta
+devuelve solo su contenido: `app/routes/panel.tsx` pone el menú y comprueba la
+sesión una vez para todas las secciones, sin volver a montarse al cambiar de una
+a otra. Mientras llegan sus primeros datos, dibuja `<SectionLoading />`
+(`app/components/section-loading.tsx`): además de ocupar el hueco, permite que
+`<ScrollRestoration>` recupere la posición al recargar o volver atrás. Una página
+que ya se envuelve en `<ProtectedRoute><AppShell>` sigue funcionando sin cambios,
+dentro o fuera de esa ruta.
+
+Las pruebas de este comportamiento (armazón que no se desmonta, hueco de carga,
+último clic, posición y `/login` con sesión) se ejecutan desde la raíz de
+`create-my-saas` con
+`node node_modules/@playwright/test/cli.js test --config templates/frontend/react-router-starter/playwright.panel.config.mjs`.
+
 Cambia el nombre del producto en `app/lib/brand.ts` y los colores en los tokens de `app/styles.css` (claro y oscuro según `prefers-color-scheme`). La barra lateral está en `app/components/app-shell.tsx` y los iconos en `app/components/icons.tsx`.
 
 El dashboard es deliberadamente neutral: añade las entidades, vistas y navegación de tu producto sin cambiar el núcleo de autenticación. Si añades capacidades al starter, actualiza `template.manifest.json` y valida todos los manifests desde la raíz:

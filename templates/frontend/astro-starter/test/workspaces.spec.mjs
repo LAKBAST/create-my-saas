@@ -39,6 +39,51 @@ test('authenticated lightweight Astro initializes its workspace without asking f
   expect(requests.filter(r => r.path === '/organizations')).toEqual([]);
 });
 
+test('the sign-in page opens the product without showing its form to someone with a session', async ({ page, baseURL }) => {
+  await mock(page, 'individual');
+  await page.context().addCookies([{ name: 'csrf_token', value: 'test', url: baseURL }]);
+  let answer;
+  const answered = new Promise((resolve) => { answer = resolve; });
+  await page.route('**/auth/refresh', async (route) => { await answered; await route.fallback(); });
+  await page.goto('/login/?next=/settings/');
+  await expect(page.locator('input[name="password"]')).toBeHidden();
+  answer();
+  await expect(page).toHaveURL(/\/settings\/$/);
+});
+
+test('reloading keeps the position while the session is being restored', async ({ page }) => {
+  await mock(page, 'individual');
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.goto('/app/');
+  await expect(page.getByRole('heading', { name: 'Tu base de producto' })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await page.route('**/auth/refresh', async (route) => { await new Promise((resolve) => setTimeout(resolve, 500)); await route.fallback(); });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Tu base de producto' })).toBeVisible();
+  await expect(page.locator('[data-loading]')).toHaveCount(0);
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(300);
+});
+
+test('billing keeps its loading outline in view until the data arrives', async ({ page }) => {
+  test.skip(!billing, 'Requires the billing overlay');
+  await mock(page, 'individual');
+  await page.setViewportSize({ width: 390, height: 600 });
+  const outline = () => page.evaluate(() => {
+    const main = document.querySelector('.app-content');
+    const style = getComputedStyle(main, '::after');
+    return { drawn: style.content !== 'none' && style.position === 'sticky', tall: main.offsetHeight > 5000, visible: !document.querySelector('[data-protected-content]').hidden };
+  });
+  let answer;
+  const answered = new Promise((resolve) => { answer = resolve; });
+  await page.route(/\/(organizations\/[^/]+\/billing\/|billing\/organizations\/)/, async (route) => { await answered; await route.fallback().catch(() => {}); });
+  await page.goto('/billing/');
+  await expect.poll(outline).toEqual({ drawn: true, tall: false, visible: true });
+  await page.reload();
+  await expect.poll(outline).toEqual({ drawn: true, tall: true, visible: true });
+  answer();
+  await expect(page.locator('[data-loading]')).toHaveCount(0);
+});
+
 test('personal billing skips manual organization creation', async ({ page }) => {
   test.skip(!billing, 'Requires the billing overlay');
   const requests = await mock(page, 'individual');

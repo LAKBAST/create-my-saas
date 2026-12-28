@@ -96,6 +96,13 @@ See also [product models](./product-models.md) and [the extension contract](./ex
 
 In the new Next.js template, `/` is public and the previous dashboard lives at `/app`. Review links, bookmarks, tests and custom redirects. To keep the previous behaviour, replace `app/page.tsx` with the protected dashboard from `app/app/page.tsx`, adjust its imports to the root directory and change the navigation and the default post-login destination from `/app` to `/`. Keep a copy of your changes before running upgrade and resolve any conflicts manually.
 
+## React Router: one frame for the panel
+
+The panel sections hang from `layout("routes/panel.tsx", …)` in `app/routes.ts` and no longer carry `<ProtectedRoute><AppShell>`. Your own pages that wrap themselves keep working, inside or outside that route.
+
+- If `upgrade` leaves a conflict in `app/routes.ts`, keep the `layout(…)`: it draws the menu and checks the session. Add your routes inside it, or outside if they wrap themselves.
+- If it leaves a conflict in a section, keep your content: it works with or without the wrappers.
+
 ## Next.js: a single frame for the panel
 
 The pages under `app/app`, `app/billing`, `app/settings`, `app/account` and `app/admin` now share one frame, which `app/components/panel.tsx` adds from the root layout, and no longer carry `<ProtectedPage><AppShell>`. `upgrade` applies the change, and your own pages and the Pro modules that wrap themselves keep working untouched.

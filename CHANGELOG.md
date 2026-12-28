@@ -27,6 +27,16 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
   `<ProtectedPage><AppShell>` siguen funcionando. Si `upgrade` deja conflictos o
   tienes páginas sin menú en esas carpetas, consulta
   [Actualizar un proyecto generado](./docs/upgrading.md).
+- React Router: las secciones del panel comparten una ruta de layout, que ya no se
+  vuelve a montar al cambiar de una a otra. Al pulsar, el menú se marca al momento y,
+  si la sección tarda, se ve su hueco de carga en vez de la anterior. Al recargar o
+  volver atrás se recupera la posición, y `/login` ya no enseña el formulario si hay
+  una sesión iniciada. Las páginas que se envuelven en `<ProtectedRoute><AppShell>`
+  siguen funcionando. Si `upgrade` deja un conflicto en `app/routes.ts`, conserva
+  `layout("routes/panel.tsx", …)`: esa ruta pone el menú y comprueba la sesión.
+- Astro: al recargar o volver atrás en el panel se recupera la posición, y se ve un
+  hueco de carga hasta que llegan los datos. `/login` abre el panel, sin enseñar el
+  formulario, si hay una sesión iniciada.
 - FastAPI y Fastify: usar un token de sesión anulado, por ejemplo al enlazar OAuth,
   restablecer la contraseña o cerrar sesión, ya no cierra las sesiones nuevas de la
   persona titular. Solo las cierra un token que ya se había renovado, como en NestJS.

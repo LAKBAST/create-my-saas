@@ -27,7 +27,16 @@
 .crumb strong { color: var(--ink); font-weight: 600; }
 .session { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12.5px; }
 .statusDot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
-.content { flex: 1; width: 100%; max-width: 1120px; margin: 0 auto; padding: 32px 32px 56px; }
+.content { flex: 1; width: 100%; max-width: 1120px; margin: 0 auto; padding: 32px 32px 56px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
+/* After reloading or going back, data that arrives above the visible part must not move the restored position. */
+.restored { overflow-anchor: none; }
+/* A section that takes longer than a moment to open gives way to its outline. It is only hidden: the page
+   keeps its height, so the browser does not move it, and going back to the section finds it as it was. */
+.content > * { grid-area: 1 / 1; }
+.leaving { animation: leave 0s .1s forwards; }
+.arriving { position: sticky; top: 88px; align-self: start; animation: arrive .1s step-end; }
+@keyframes leave { to { visibility: hidden; } }
+@keyframes arrive { from { visibility: hidden; } }
 .menuButton, .backdrop { display: none; }
 
 @media (max-width: 860px) {
@@ -38,4 +47,5 @@
   .header { padding: 0 16px; }
   .session { display: none; }
   .content { padding: 24px 16px 40px; }
+  .arriving { top: 80px; }
 }

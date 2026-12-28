@@ -40,6 +40,8 @@ const initial = PRODUCT_NAME.slice(0, 1);
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <title>{title}</title>
+    <!-- Before anything is drawn: only a page opened again has a position to restore (see global.css). -->
+    {protectedPage && <script is:inline>if (['reload', 'back_forward'].includes(performance.getEntriesByType('navigation')[0]?.type)) document.documentElement.dataset.restoring = '';</script>}
   </head>
   <body data-protected={protectedPage ? '' : undefined}>
     {protectedPage ? (
@@ -64,7 +66,7 @@ const initial = PRODUCT_NAME.slice(0, 1);
             <p class="crumb"><span>{PRODUCT_NAME}</span>{current && <><i aria-hidden="true">/</i><strong>{current.label}</strong></>}</p>
             <span class="session"><span class="status-dot"></span>Sesión activa</span>
           </header>
-          <main class="app-content"><p class="form-status" role="status" data-workspace-status></p><slot /></main>
+          <main class="app-content" data-loading><p class="form-status" role="status" data-workspace-status></p><slot /></main>
         </div>
       </div>
     ) : bare ? <slot /> : (
