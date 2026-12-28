@@ -109,7 +109,9 @@ sobre la matriz de proyectos generados.
   traducción de alguna página.
 - La web muestra la documentación de cada versión publicada, tomada de su tag:
   descarga los tags con `git fetch --tags` antes de compilarla. Tus cambios aparecen
-  en `/next/`, como «Sin publicar», y pasan a la raíz con la siguiente versión.
+  en `/next/`, como «Sin publicar», y pasan a la raíz con la siguiente versión. Un
+  cambio solo de documentación espera a que haya también cambios en las plantillas,
+  las extensiones o la CLI: por sí solo no genera una versión.
 - En tu primer PR, la CI espera a que una persona del equipo la apruebe antes de
   ejecutarse.
 

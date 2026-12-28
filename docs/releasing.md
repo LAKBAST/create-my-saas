@@ -62,7 +62,10 @@ fusionar la PR de versión.
    workflow **Release pull request** abre o actualiza la PR `chore: Release vX.Y.Z`
    desde la rama `release/next`. Sube la versión de la CLI y la de cada plantilla o
    extensión modificada, y mueve `[Unreleased]` a su sección del changelog.
-   Los cambios que solo afectan a documentación o pruebas no abren la PR.
+   Los cambios que solo afectan a documentación o pruebas no abren la PR, tampoco al
+   ejecutar el workflow a mano: responde «Nothing to publish». Mientras tanto, la
+   documentación nueva se ve en `/next/` y llega a la raíz de la web con la siguiente
+   versión que tenga cambios en las plantillas, las extensiones o la CLI.
 2. Revisa el changelog. Las PR que no escribieron nada en `[Unreleased]` aparecen
    con su título, y la descripción de la PR las señala. Para mejorarlas, edita
    `CHANGELOG.md` en `release/next`; desde ese momento la rama deja de actualizarse
@@ -81,7 +84,11 @@ El workflow necesita que en **Settings → Actions → General** esté activada 
 opción **Allow GitHub Actions to create and approve pull requests**.
 
 Si falla la publicación, corrige la causa y relanza los trabajos fallidos: si la
-versión ya está en npm, solo se crean el tag y la GitHub Release.
+versión ya está en npm, no se vuelve a publicar y solo se completa lo que falte: el
+tag, la GitHub Release y el lanzamiento de la web.
+
+Si la versión se ha publicado pero la web no la muestra, ejecuta **Docs website** desde
+la pestaña Actions, en la rama `main`. Solo publica la web, así que se puede repetir.
 
 No reutilices ni muevas tags publicados: npm no permite reemplazar una versión
 existente. Para corregir una release, publica una nueva versión SemVer.

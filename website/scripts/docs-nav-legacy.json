@@ -1,0 +1,43 @@
+[
+	{
+		"label": { "es": "Empezar", "en": "Get started" },
+		"items": [
+			{ "key": "home", "es": "empezar/introduccion", "en": "getting-started/introduction" },
+			{ "es": "empezar/instalacion", "en": "getting-started/installation" },
+			{ "key": "quickStart", "es": "empezar/quick-start", "en": "getting-started/quick-start" }
+		]
+	},
+	{
+		"label": { "es": "Guías", "en": "Guides" },
+		"items": [
+			{ "key": "templates", "es": "guias/plantillas", "en": "guides/templates" },
+			{ "es": "referencia/product-models", "en": "reference/product-models" },
+			{ "es": "referencia/admin-dashboard", "en": "reference/admin-dashboard" },
+			{ "key": "upgrading", "es": "referencia/upgrading", "en": "reference/upgrading" },
+			{ "es": "referencia/deployment", "en": "reference/deployment" },
+			{ "es": "referencia/troubleshooting", "en": "reference/troubleshooting" }
+		]
+	},
+	{
+		"label": { "es": "Referencia", "en": "Reference" },
+		"items": [
+			{ "key": "cli", "es": "referencia/cli-usage", "en": "reference/cli-usage" },
+			{ "es": "referencia/api-contract", "en": "reference/api-contract" },
+			{ "es": "referencia/template-manifests", "en": "reference/template-manifests" },
+			{ "es": "referencia/extension-manifests", "en": "reference/extension-manifests" },
+			{ "es": "referencia/template-parity", "en": "reference/template-parity" }
+		]
+	},
+	{
+		"label": { "es": "Contribuir", "en": "Contributing" },
+		"items": [
+			{ "key": "contributing", "es": "referencia/contributing", "en": "reference/contributing" },
+			{ "es": "referencia/development", "en": "reference/development" },
+			{ "es": "referencia/project", "en": "reference/project" }
+		]
+	},
+	{
+		"label": { "es": "Mantenimiento", "en": "Maintenance" },
+		"items": [{ "es": "referencia/releasing", "en": "reference/releasing" }]
+	}
+]

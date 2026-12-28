@@ -63,7 +63,11 @@ consists of merging the release pull request.
    **Release pull request** workflow opens or updates the `chore: Release vX.Y.Z`
    PR from the `release/next` branch. It raises the version of the CLI and of each
    modified template or extension, and moves `[Unreleased]` to its changelog
-   section. Changes that only affect documentation or tests do not open the PR.
+   section. Changes that only affect documentation or tests do not open the PR,
+   not even when the workflow is run by hand: it answers “Nothing to publish”.
+   Meanwhile the new documentation is available under `/next/`, and it reaches the
+   root of the website with the next version that changes the templates, the
+   extensions or the CLI.
 2. Review the changelog. PRs that wrote nothing under `[Unreleased]` appear with
    their title, and the PR description points them out. To improve them, edit
    `CHANGELOG.md` on `release/next`; from then on the branch is no longer updated
@@ -83,7 +87,12 @@ The workflow needs **Allow GitHub Actions to create and approve pull requests**
 to be enabled under **Settings → Actions → General**.
 
 If publishing fails, fix the cause and re-run the failed jobs: if the version is
-already on npm, only the tag and the GitHub Release are created.
+already on npm, it is not published again and only what is missing is completed: the
+tag, the GitHub Release and the website run.
+
+If the version has been published but the website does not show it, run **Docs
+website** from the Actions tab, on the `main` branch. It only publishes the website,
+so it can be repeated.
 
 Do not reuse or move published tags: npm does not allow replacing an existing
 version. To fix a release, publish a new SemVer version.

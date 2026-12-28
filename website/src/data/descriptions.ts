@@ -67,6 +67,8 @@ const reference: Record<string, Record<Lang, string>> = {
 	},
 };
 
+// Al quitar o renombrar una página, deja aquí la descripción de la ruta anterior hasta
+// que salga la siguiente versión: la raíz de la web sigue mostrando la publicada.
 /** Descripción de una página de referencia (ruta: "referencia/x" o "reference/x"). */
 export const referenceDescription = (lang: Lang, path: string): string | undefined =>
 	reference[path.match(/^(?:referencia|reference)\/(.+)$/)?.[1] ?? '']?.[lang];

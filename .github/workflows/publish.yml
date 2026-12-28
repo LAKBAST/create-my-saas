@@ -89,12 +89,20 @@ jobs:
             npm publish
           fi
       - name: Create the tag and the GitHub Release
+        id: release
         run: |
-          node .github/scripts/release.mjs notes > "$RUNNER_TEMP/release-notes.md"
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/release-notes.md"
+          # Lets a failed run be retried when only a later step is missing.
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "The v$VERSION release already exists"
+          else
+            node .github/scripts/release.mjs notes > "$RUNNER_TEMP/release-notes.md"
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
       # Picks up anything merged while this release was being published.
       - name: Look for the next release
         run: gh workflow run release-pr.yml --ref main
-      # The website takes the documentation of this version from its new tag.
+      # The website takes the documentation of this version from its new tag. It
+      # does not depend on the previous step.
       - name: Publish the documentation website
+        if: ${{ !cancelled() && steps.release.outcome == 'success' }}
         run: gh workflow run docs.yml --ref main

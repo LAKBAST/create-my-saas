@@ -2,18 +2,18 @@
 	{
 		"label": { "es": "Empezar", "en": "Get started" },
 		"items": [
-			{ "es": "empezar/introduccion", "en": "getting-started/introduction" },
+			{ "key": "home", "es": "empezar/introduccion", "en": "getting-started/introduction" },
 			{ "es": "empezar/instalacion", "en": "getting-started/installation" },
-			{ "es": "empezar/quick-start", "en": "getting-started/quick-start" }
+			{ "key": "quickStart", "es": "empezar/quick-start", "en": "getting-started/quick-start" }
 		]
 	},
 	{
 		"label": { "es": "Guías", "en": "Guides" },
 		"items": [
-			{ "es": "guias/plantillas", "en": "guides/templates" },
+			{ "key": "templates", "es": "guias/plantillas", "en": "guides/templates" },
 			{ "es": "referencia/product-models", "en": "reference/product-models" },
 			{ "es": "referencia/admin-dashboard", "en": "reference/admin-dashboard" },
-			{ "es": "referencia/upgrading", "en": "reference/upgrading" },
+			{ "key": "upgrading", "es": "referencia/upgrading", "en": "reference/upgrading" },
 			{ "es": "referencia/deployment", "en": "reference/deployment" },
 			{ "es": "referencia/troubleshooting", "en": "reference/troubleshooting" }
 		]
@@ -21,7 +21,7 @@
 	{
 		"label": { "es": "Referencia", "en": "Reference" },
 		"items": [
-			{ "es": "referencia/cli-usage", "en": "reference/cli-usage" },
+			{ "key": "cli", "es": "referencia/cli-usage", "en": "reference/cli-usage" },
 			{ "es": "referencia/api-contract", "en": "reference/api-contract" },
 			{ "es": "referencia/template-manifests", "en": "reference/template-manifests" },
 			{ "es": "referencia/extension-manifests", "en": "reference/extension-manifests" },
@@ -31,7 +31,7 @@
 	{
 		"label": { "es": "Contribuir", "en": "Contributing" },
 		"items": [
-			{ "es": "referencia/contributing", "en": "reference/contributing" },
+			{ "key": "contributing", "es": "referencia/contributing", "en": "reference/contributing" },
 			{ "es": "referencia/development", "en": "reference/development" },
 			{ "es": "referencia/project", "en": "reference/project" }
 		]

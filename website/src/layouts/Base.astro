@@ -2,7 +2,7 @@
 import '../styles/global.css';
 import LogoSprite from '../components/LogoSprite.astro';
 import Search from '../components/Search.astro';
-import { docLinks, docUrl, site, url } from '../data/site';
+import { docUrl, site, url } from '../data/site';
 import { latest, type DocsVersion } from '../data/versions';
 import { htmlLang, langFromPath, langs, lp, ogLocale, ui } from '../data/i18n';
 import interTight from '@fontsource-variable/inter-tight/files/inter-tight-latin-wght-normal.woff2?url';
@@ -41,8 +41,8 @@ const alternates = Astro.props.alternate === undefined || !version.latest ? [] :
 const home = url(lp(lang));
 const proHref = url(lp(lang, 'pro/'));
 // La cabecera y el pie no sacan al lector de la versión que está viendo.
-const docsHome = docUrl(lang, docLinks.home, version);
-const quickStart = docUrl(lang, docLinks.quickStart, version);
+const docsHome = docUrl(lang, 'home', version);
+const quickStart = docUrl(lang, 'quickStart', version);
 const nav = [
 	{ href: docsHome, label: t.docs, active: current !== home && current !== quickStart && current !== proHref },
 	{ href: quickStart, label: 'Quick start', active: current === quickStart },
@@ -195,8 +195,8 @@ const favicons = { light: url('favicon_claro.svg'), dark: url('favicon_oscuro.sv
 				<div class="footer-links">
 					<a href={docsHome}>{t.docs}</a>
 					<a href={quickStart}>Quick start</a>
-					<a href={docUrl(lang, docLinks.cli, version)}>{t.cliReference}</a>
-					<a href={docUrl(lang, docLinks.templates, version)}>{t.templates}</a>
+					<a href={docUrl(lang, 'cli', version)}>{t.cliReference}</a>
+					<a href={docUrl(lang, 'templates', version)}>{t.templates}</a>
 					<a href={proHref}>Pro</a>
 				</div>
 				<div class="footer-links">
@@ -204,7 +204,7 @@ const favicons = { light: url('favicon_claro.svg'), dark: url('favicon_oscuro.sv
 					<a href={site.npm}>npm</a>
 					<a href={`${site.repo}/blob/main/CHANGELOG.md`}>Changelog</a>
 					<a href={`${site.repo}/issues/new/choose`}>{t.reportIssue}</a>
-					<a href={docUrl(lang, docLinks.contributing, version)}>{t.contribute}</a>
+					<a href={docUrl(lang, 'contributing', version)}>{t.contribute}</a>
 				</div>
 			</div>
 			<div class="shell footer-bottom"><span>© {new Date().getFullYear()} LAKBAST</span><span>{t.license}</span></div>

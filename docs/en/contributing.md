@@ -108,6 +108,8 @@ generated-project matrix.
 - The website shows the documentation of each published version, taken from its
   tag: fetch the tags with `git fetch --tags` before building it. Your changes
   appear under `/next/`, as “Unreleased”, and move to the root with the next version.
+  A documentation-only change waits until the templates, the extensions or the CLI
+  change too: it does not produce a version by itself.
 - On your first PR, CI waits for a team member to approve it before running.
 
 ## Releases

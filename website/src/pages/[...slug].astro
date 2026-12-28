@@ -2,7 +2,7 @@
 import { getCollection, render } from 'astro:content';
 import Base from '../layouts/Base.astro';
 import VersionSwitch from '../components/VersionSwitch.astro';
-import { docLinks, docPath, url } from '../data/site';
+import { docPath, docUrl, url } from '../data/site';
 import { langs, ui } from '../data/i18n';
 import { latest, samePage, switchTarget, versions, type DocsPage } from '../data/versions';
 import { referenceDescription } from '../data/descriptions';
@@ -52,7 +52,7 @@ const { title } = entry.data;
 
 // La página equivalente de la última versión: la canónica y la del aviso.
 const current = samePage(latest, page)?.[lang];
-const latestHref = url(docPath(lang, current ?? docLinks.home[lang]));
+const latestHref = current ? url(docPath(lang, current)) : docUrl(lang, 'home');
 // Si esta versión no está traducida, el enlace de idioma lleva a la última.
 const translated = page[other];
 const latestOther = switchTarget(latest, page, other);
@@ -131,9 +131,15 @@ if (!description && version.id === 'next') throw new Error(`Falta la meta descri
 						{version.id === 'next' ? t.versionUnreleased : t.versionOld.replace('{version}', version.id)}{' '}
 						<a href={latestHref}>{t.versionGoLatest.replace('{latest}', latest.id)}</a>
 					</p>
+					{version.package !== latest.package && (
+						<p>
+							{t.versionPackage} <code>{latest.package}</code>.{' '}
+							<a href={docUrl(lang, 'upgrading')}>{t.versionUpgrade}</a>
+						</p>
+					)}
 					{!translated && lang === 'es' && (
 						<p lang="en">
-							These docs are only available in Spanish.{' '}
+							Only in Spanish.{' '}
 							<a href={url(alternate)} hreflang="en">Read the latest in English</a>
 						</p>
 					)}

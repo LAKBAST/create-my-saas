@@ -1,5 +1,5 @@
 import { lp, type Lang } from './i18n';
-import { hasPage, latest, type DocsVersion } from './versions';
+import { latest, pageByKey, type DocsKey, type DocsVersion } from './versions';
 
 export const site = {
 	name: 'create-my-saas',
@@ -11,23 +11,19 @@ export const site = {
 	command: 'npx @lakbast/create-my-saas@latest my-saas --backend nestjs --frontend nextjs',
 };
 
-type Page = Record<Lang, string>;
-
-/** Páginas de documentación enlazadas desde la cabecera y el pie. El índice completo está en docs-nav.json. */
-export const docLinks = {
-	home: { es: 'empezar/introduccion', en: 'getting-started/introduction' },
-	quickStart: { es: 'empezar/quick-start', en: 'getting-started/quick-start' },
-	templates: { es: 'guias/plantillas', en: 'guides/templates' },
-	cli: { es: 'referencia/cli-usage', en: 'reference/cli-usage' },
-	contributing: { es: 'referencia/contributing', en: 'reference/contributing' },
-} satisfies Record<string, Page>;
-
 /** Ruta con el prefijo de despliegue (BASE_PATH). */
 export const url = (path = '') => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${path.replace(/^\//, '')}`;
 
 /** Ruta de una página en una versión, sin el prefijo de despliegue: en/v1.17/guides/templates/. */
 export const docPath = (lang: Lang, path: string, version: DocsVersion = latest) => lp(lang, `${version.prefix}${path}/`);
 
-/** URL de una página de la documentación en un idioma. Si la versión no la tiene, la de la última. */
-export const docUrl = (lang: Lang, page: Page, version: DocsVersion = latest) =>
-	url(docPath(lang, page[lang], hasPage(version, lang, page[lang]) ? version : latest));
+/**
+ * URL de una de las páginas marcadas con "key" en docs-nav.json, las que enlaza el
+ * resto de la web. Cada versión tiene su ruta; si no la tiene, la de la última.
+ */
+export function docUrl(lang: Lang, key: DocsKey, version: DocsVersion = latest): string {
+	const path = pageByKey(version, key)?.[lang];
+	if (path) return url(docPath(lang, path, version));
+	if (version === latest) throw new Error(`La versión ${latest.id} no tiene ninguna página "${key}" (${lang}) en su índice`);
+	return docUrl(lang, key);
+}

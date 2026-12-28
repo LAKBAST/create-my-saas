@@ -5,11 +5,13 @@
 // - Lo que hay en el árbol de trabajo va bajo /next/, solo si difiere de la última.
 //
 // Las fuentes son docs/*.md, docs/en/*.md y CONTRIBUTING.md, más las páginas de
-// website/src/content/docs. El índice de cada versión es su docs-nav.json. Todo
-// lo generado está en .gitignore: edita siempre los originales.
+// website/src/content/docs. El índice de cada versión es su docs-nav.json o, en las
+// que salieron antes de que existiera, docs-nav-legacy.json, que no debe cambiar.
+// Todo lo generado está en .gitignore: edita siempre los originales. En `npm run dev`
+// se vuelve a ejecutar al guardarlos (astro.config.mjs) y solo escribe lo que cambia.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,25 +21,22 @@ const pagesDir = path.join(website, '.generated', 'docs');
 const publicDir = path.join(website, 'public');
 const repo = 'https://github.com/LAKBAST/create-my-saas';
 const navFile = 'website/src/data/docs-nav.json';
-// Primera página de la documentación. Las versiones anteriores a la web (1.9) no la
-// tienen: solo guardan unas pocas páginas de referencia sueltas y no se publican.
-const introduction = 'website/src/content/docs/empezar/introduccion.md';
-const sourcePaths = ['docs', 'CONTRIBUTING.md', 'website/src/content/docs', navFile];
+const legacyNav = readFileSync(path.join(website, 'scripts', 'docs-nav-legacy.json'), 'utf8');
+// Las versiones anteriores a la 1.9 no tienen web ni introducción, solo unas pocas
+// páginas de referencia sueltas, y no se publican.
+const firstMinor = [1, 9];
+const sourcePaths = ['docs', 'CONTRIBUTING.md', 'package.json', 'website/src/content/docs', navFile];
 const langs = ['es', 'en'];
 
 const working = readWorkingTree();
-checkTranslations(working);
+checkWorkingTree(working);
 const releases = readReleases();
 if (!releases.length) {
-	const message = 'No hay etiquetas vX.Y.Z con documentación. Descárgalas con "git fetch --tags".';
+	const message = 'No hay etiquetas vX.Y.Z desde la 1.9. Descárgalas con "git fetch --tags".';
 	// Publicar sin ellas borraría las versiones antiguas de la web.
 	if (process.env.GITHUB_ACTIONS === 'true') throw new Error(message);
 	console.warn(`${message} Se genera solo la documentación de este árbol.`);
 }
-
-// Las etiquetas anteriores a docs-nav.json usan el primer índice que se publicó,
-// para que reorganizar el actual no cambie las versiones antiguas.
-const firstNav = releases.findLast((release) => release.files.has(navFile))?.files.get(navFile) ?? working.get(navFile);
 
 const versions = releases.map(({ tag, minor, files }, index) => ({
 	id: minor,
@@ -47,26 +46,43 @@ const versions = releases.map(({ tag, minor, files }, index) => ({
 	files,
 }));
 if (!versions.length) {
-	const { version } = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+	const { version } = JSON.parse(working.get('package.json'));
 	versions.push({ id: version.split('.').slice(0, 2).join('.'), ref: 'main', prefix: '', latest: true, files: working });
 } else if (differs(working, versions[0].files)) {
 	versions.push({ id: 'next', ref: 'main', prefix: 'next/', latest: false, files: working });
 }
 
-await rm(pagesDir, { recursive: true, force: true });
-for (const entry of await readdir(publicDir)) {
-	if (/^(schemas|next|v\d+\.\d+)$/.test(entry)) await rm(path.join(publicDir, entry), { recursive: true, force: true });
-}
-
+const written = new Set();
 for (const version of versions) {
 	version.nav = navOf(version.files);
+	version.package = JSON.parse(version.files.get('package.json')).name;
+	// También protege de publicar una versión posterior a la 1.9 sin su página de entrada.
+	if (!version.nav.some(({ items }) => items.some((item) => item.key === 'home' && item.es))) {
+		throw new Error(`La versión ${version.id} (${version.ref}) no tiene introducción en español: falta la página "home" de su índice. Publica otra versión de corrección con ella.`);
+	}
 	await writeVersion(version);
 }
-await writeFile(
+await write(
 	path.join(website, 'src', 'data', 'versions.json'),
-	`${JSON.stringify(versions.map(({ id, prefix, latest, nav }) => ({ id, prefix, latest, nav })), null, '\t')}\n`,
+	`${JSON.stringify(versions.map(({ id, prefix, latest, package: name, nav }) => ({ id, prefix, latest, package: name, nav })), null, '\t')}\n`,
 );
+// Quita lo generado antes que ya no corresponde a ninguna versión.
+const generated = [pagesDir, ...readdirSync(publicDir).filter((entry) => /^(schemas|next|v\d+\.\d+)$/.test(entry)).map((entry) => path.join(publicDir, entry))];
+for (const directory of generated) {
+	for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
+		const file = path.join(entry.parentPath, entry.name);
+		if (entry.isFile() && !written.has(file)) await rm(file);
+	}
+}
 console.log(`Documentación: ${versions.map(({ id, ref }) => `${id} (${ref})`).join(', ')}`);
+
+/** Escribe solo si cambia, para que en desarrollo se recargue solo lo editado. */
+async function write(file, content) {
+	written.add(file);
+	if (existsSync(file) && (await readFile(file, 'utf8')) === content) return;
+	await mkdir(path.dirname(file), { recursive: true });
+	await writeFile(file, content);
+}
 
 /** Archivo del repositorio del que sale una página. */
 function sourceOf(lang, page, files) {
@@ -78,12 +94,15 @@ function sourceOf(lang, page, files) {
 
 /** Índice de una versión, solo con las páginas y los idiomas que tiene. */
 function navOf(files) {
-	return JSON.parse(files.get(navFile) ?? firstNav)
+	return JSON.parse(files.get(navFile) ?? legacyNav)
 		.map(({ label, items }) => ({
 			label,
 			items: items
-				.map((item) => Object.fromEntries(langs.filter((lang) => item[lang] && files.has(sourceOf(lang, item[lang], files))).map((lang) => [lang, item[lang]])))
-				.filter((item) => Object.keys(item).length),
+				.map((item) => {
+					const found = langs.filter((lang) => item[lang] && files.has(sourceOf(lang, item[lang], files)));
+					return { ...(item.key && { key: item.key }), ...Object.fromEntries(found.map((lang) => [lang, item[lang]])) };
+				})
+				.filter((item) => langs.some((lang) => item[lang])),
 		}))
 		.filter(({ items }) => items.length);
 }
@@ -91,9 +110,7 @@ function navOf(files) {
 async function writeVersion(version) {
 	const { id, ref, prefix, files, nav } = version;
 	const schemas = [...files.keys()].filter((file) => /^docs\/[^/]+\.json$/.test(file));
-	const schemasDir = path.join(publicDir, prefix, 'schemas');
-	await mkdir(schemasDir, { recursive: true });
-	for (const file of schemas) await writeFile(path.join(schemasDir, path.basename(file)), files.get(file));
+	for (const file of schemas) await write(path.join(publicDir, prefix, 'schemas', path.basename(file)), files.get(file));
 
 	for (const lang of langs) {
 		const pages = nav.flatMap(({ items }) => items).flatMap((item) => (item[lang] ? [item[lang]] : []));
@@ -123,15 +140,22 @@ async function writeVersion(version) {
 				const body = content.slice(match[0].length).replace(/\]\(([^)\s]+)\)/g, (_, target) => `](${link(target)})`);
 				output = `---\ntitle: ${JSON.stringify(match[1].trim())}\n${editUrl}---\n${body}`;
 			}
-			const target = path.join(pagesDir, id, lang, `${page}.md`);
-			await mkdir(path.dirname(target), { recursive: true });
-			await writeFile(target, output);
+			await write(path.join(pagesDir, id, lang, `${page}.md`), output);
 		}
 	}
 }
 
-/** Cada página del árbol de trabajo necesita su traducción y al revés. Las etiquetas ya no se pueden corregir. */
-function checkTranslations(files) {
+/**
+ * Comprueba el árbol de trabajo antes de que se publique, porque una etiqueta ya no se
+ * puede corregir: cada página necesita su traducción y al revés, y el índice debe
+ * conservar las claves de las páginas que enlaza el resto de la web.
+ */
+function checkWorkingTree(files) {
+	const keysOf = (nav) => JSON.parse(nav).flatMap(({ items }) => items).flatMap(({ key }) => key ?? []);
+	const keys = keysOf(files.get(navFile));
+	const wrong = keysOf(legacyNav).filter((key) => keys.filter((other) => other === key).length !== 1);
+	if (wrong.length) throw new Error(`${navFile} debe marcar una sola página con cada una de estas claves: ${wrong.join(', ')}`);
+
 	const slugs = (folder) => new Set([...files.keys()].filter((file) => path.posix.dirname(file) === folder && file.endsWith('.md')).map((file) => path.posix.basename(file, '.md')));
 	const es = slugs('docs').add('contributing');
 	const en = slugs('docs/en');
@@ -175,22 +199,23 @@ function readWorkingTree() {
 	return files;
 }
 
-/** Último parche de cada versión menor con documentación, de la más nueva a la más antigua. */
+/** Último parche de cada versión menor desde la 1.9, de la más nueva a la más antigua. */
 function readReleases() {
 	const tags = (git(['tag', '--list', 'v*'], { optional: true })?.toString() ?? '')
 		.split('\n')
 		.map((tag) => tag.match(/^v(\d+)\.(\d+)\.(\d+)$/))
 		.filter(Boolean)
 		.map(([tag, ...numbers]) => ({ tag, numbers: numbers.map(Number) }))
+		.filter(({ numbers: [major, minor] }) => major > firstMinor[0] || (major === firstMinor[0] && minor >= firstMinor[1]))
 		.sort((a, b) => b.numbers[0] - a.numbers[0] || b.numbers[1] - a.numbers[1] || b.numbers[2] - a.numbers[2]);
 	const found = new Map();
 	for (const { tag, numbers } of tags) {
 		const minor = `${numbers[0]}.${numbers[1]}`;
 		if (found.has(minor)) continue;
-		const files = git(['ls-tree', '-r', '-z', '--name-only', tag, '--', ...sourcePaths]).toString().split('\0').filter(Boolean);
-		if (files.includes(introduction)) found.set(minor, { tag, minor, names: files });
+		const names = git(['ls-tree', '-r', '-z', '--name-only', tag, '--', ...sourcePaths]).toString().split('\0').filter(Boolean);
+		found.set(minor, { tag, minor, files: readTag(tag, names) });
 	}
-	return [...found.values()].map(({ tag, minor, names }) => ({ tag, minor, files: readTag(tag, names) }));
+	return [...found.values()];
 }
 
 /** Contenido de los archivos de una etiqueta con un solo proceso de git. */

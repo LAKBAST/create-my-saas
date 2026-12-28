@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import SplitText from './SplitText.astro';
-import { docLinks, docUrl, site, url } from '../data/site';
+import { docUrl, site, url } from '../data/site';
 import { lp, type Lang } from '../data/i18n';
 import { homeDescription } from '../data/descriptions';
 
@@ -120,8 +120,8 @@ const commands = [
 	'docker compose … up --build api frontend',
 	'npx @lakbast/create-my-saas@latest seed',
 ];
-const quickStart = docUrl(lang, docLinks.quickStart);
-const templates = docUrl(lang, docLinks.templates);
+const quickStart = docUrl(lang, 'quickStart');
+const templates = docUrl(lang, 'templates');
 const [first, second] = content.title;
 ---
 
@@ -236,7 +236,7 @@ const [first, second] = content.title;
 		<h2>{content.ctaTitle}</h2>
 		<div class="hero-actions">
 			<a class="button" href={quickStart}>{content.ctaStart} <span aria-hidden="true">→</span></a>
-			<a class="arrow-link" href={docUrl(lang, docLinks.home)}>{content.ctaDocs} <span aria-hidden="true">→</span></a>
+			<a class="arrow-link" href={docUrl(lang, 'home')}>{content.ctaDocs} <span aria-hidden="true">→</span></a>
 		</div>
 	</section>
 </Base>
