@@ -65,7 +65,8 @@ fusionar la PR de versión.
    Los cambios que solo afectan a documentación o pruebas no abren la PR, tampoco al
    ejecutar el workflow a mano: responde «Nothing to publish». Mientras tanto, la
    documentación nueva se ve en `/next/` y llega a la raíz de la web con la siguiente
-   versión que tenga cambios en las plantillas, las extensiones o la CLI.
+   versión que tenga cambios en las plantillas, las extensiones o la CLI. Una errata se
+   puede [corregir antes](#corregir-la-documentación-publicada).
 2. Revisa el changelog. Las PR que no escribieron nada en `[Unreleased]` aparecen
    con su título, y la descripción de la PR las señala. Para mejorarlas, edita
    `CHANGELOG.md` en `release/next`; desde ese momento la rama deja de actualizarse
@@ -92,6 +93,22 @@ la pestaña Actions, en la rama `main`. Solo publica la web, así que se puede r
 
 No reutilices ni muevas tags publicados: npm no permite reemplazar una versión
 existente. Para corregir una release, publica una nueva versión SemVer.
+
+## Corregir la documentación publicada
+
+Una errata de una versión publicada se corrige sin sacar otra:
+
+1. Fusiona en `main` una PR que solo modifique páginas de `docs/`, `CONTRIBUTING.md` o
+   `website/src/content/docs/`. Así la siguiente versión también la lleva.
+2. En la pestaña Actions, ejecuta **Publish docs fix** en `main` con el número de esa PR.
+   Para corregir una versión anterior, indica también cuál, por ejemplo `1.16`; hace
+   falta una ejecución por versión.
+
+El workflow copia el cambio a la rama `docs-fixes/vX.Y.Z` de esa versión y vuelve a
+publicar la web. No toca npm ni los tags. Falla sin cambiar nada si la PR no está
+fusionada, si modifica otros archivos, si añade o quita páginas o si el texto de esa
+versión es distinto y no se puede aplicar. Al publicar otro parche, la web usa su tag y
+la rama anterior ya no hace falta.
 
 ## Verificación posterior
 

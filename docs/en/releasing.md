@@ -67,7 +67,8 @@ consists of merging the release pull request.
    not even when the workflow is run by hand: it answers “Nothing to publish”.
    Meanwhile the new documentation is available under `/next/`, and it reaches the
    root of the website with the next version that changes the templates, the
-   extensions or the CLI.
+   extensions or the CLI. A typo can be
+   [fixed sooner](#fixing-the-published-documentation).
 2. Review the changelog. PRs that wrote nothing under `[Unreleased]` appear with
    their title, and the PR description points them out. To improve them, edit
    `CHANGELOG.md` on `release/next`; from then on the branch is no longer updated
@@ -96,6 +97,23 @@ so it can be repeated.
 
 Do not reuse or move published tags: npm does not allow replacing an existing
 version. To fix a release, publish a new SemVer version.
+
+## Fixing the published documentation
+
+A typo in a published version is fixed without releasing another one:
+
+1. Merge into `main` a PR that only modifies pages in `docs/`, `CONTRIBUTING.md` or
+   `website/src/content/docs/`. That way the next version has the fix too.
+2. In the Actions tab, run **Publish docs fix** on `main` with the number of that PR. To
+   fix an older version, enter it as well, for example `1.16`; each version needs its
+   own run.
+
+The workflow copies the change to the `docs-fixes/vX.Y.Z` branch of that version and
+publishes the website again. It does not touch npm or the tags. It fails without
+changing anything if the PR is not merged, if it modifies other files, if it adds or
+removes pages, or if the text of that version is different and the change does not
+apply. When another patch is published, the website uses its tag and the previous
+branch is no longer needed.
 
 ## Post-release verification
 

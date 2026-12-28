@@ -1,7 +1,10 @@
 // Prepara la documentación de cada versión publicada de create-my-saas.
 //
 // - La raíz de la web es la última versión: el último tag vX.Y.Z.
-// - Cada versión menor anterior va bajo /vX.Y/, con su último parche.
+// - Cada versión menor anterior va bajo /vX.Y/, con su último parche, desde la 1.9.
+//   Las anteriores no tienen web ni introducción, solo unas páginas de referencia.
+// - Si un tag tiene su rama docs-fixes/vX.Y.Z, sus páginas salen de ella
+//   (.github/scripts/docs-fix.mjs).
 // - Lo que hay en el árbol de trabajo va bajo /next/, solo si difiere de la última.
 //
 // Las fuentes son docs/*.md, docs/en/*.md y CONTRIBUTING.md, más las páginas de
@@ -14,6 +17,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fixesBranch, isPage, publishedVersions } from '../../.github/scripts/docs-fix.mjs';
 
 const website = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const repoRoot = path.join(website, '..');
@@ -22,9 +26,6 @@ const publicDir = path.join(website, 'public');
 const repo = 'https://github.com/LAKBAST/create-my-saas';
 const navFile = 'website/src/data/docs-nav.json';
 const legacyNav = readFileSync(path.join(website, 'scripts', 'docs-nav-legacy.json'), 'utf8');
-// Las versiones anteriores a la 1.9 no tienen web ni introducción, solo unas pocas
-// páginas de referencia sueltas, y no se publican.
-const firstMinor = [1, 9];
 const sourcePaths = ['docs', 'CONTRIBUTING.md', 'package.json', 'website/src/content/docs', navFile];
 const langs = ['es', 'en'];
 
@@ -38,12 +39,13 @@ if (!releases.length) {
 	console.warn(`${message} Se genera solo la documentación de este árbol.`);
 }
 
-const versions = releases.map(({ tag, minor, files }, index) => ({
+const versions = releases.map(({ tag, minor, files, fixed }, index) => ({
 	id: minor,
 	ref: tag,
 	prefix: index === 0 ? '' : `v${minor}/`,
 	latest: index === 0,
 	files,
+	fixed,
 }));
 if (!versions.length) {
 	const { version } = JSON.parse(working.get('package.json'));
@@ -74,7 +76,7 @@ for (const directory of generated) {
 		if (entry.isFile() && !written.has(file)) await rm(file);
 	}
 }
-console.log(`Documentación: ${versions.map(({ id, ref }) => `${id} (${ref})`).join(', ')}`);
+console.log(`Documentación: ${versions.map(({ id, ref, fixed }) => `${id} (${ref}${fixed ? ' corregida' : ''})`).join(', ')}`);
 
 /** Escribe solo si cambia, para que en desarrollo se recargue solo lo editado. */
 async function write(file, content) {
@@ -199,36 +201,38 @@ function readWorkingTree() {
 	return files;
 }
 
-/** Último parche de cada versión menor desde la 1.9, de la más nueva a la más antigua. */
+/**
+ * Último parche de cada versión menor desde la 1.9, de la más nueva a la más antigua.
+ * Las páginas corregidas después de publicarlo salen de su rama docs-fixes/vX.Y.Z; el
+ * índice, los esquemas y lo demás, siempre de la etiqueta.
+ */
 function readReleases() {
-	const tags = (git(['tag', '--list', 'v*'], { optional: true })?.toString() ?? '')
-		.split('\n')
-		.map((tag) => tag.match(/^v(\d+)\.(\d+)\.(\d+)$/))
-		.filter(Boolean)
-		.map(([tag, ...numbers]) => ({ tag, numbers: numbers.map(Number) }))
-		.filter(({ numbers: [major, minor] }) => major > firstMinor[0] || (major === firstMinor[0] && minor >= firstMinor[1]))
-		.sort((a, b) => b.numbers[0] - a.numbers[0] || b.numbers[1] - a.numbers[1] || b.numbers[2] - a.numbers[2]);
-	const found = new Map();
-	for (const { tag, numbers } of tags) {
-		const minor = `${numbers[0]}.${numbers[1]}`;
-		if (found.has(minor)) continue;
+	const lines = (args) => git(args, { optional: true })?.toString().split('\n').filter(Boolean) ?? [];
+	const branches = new Set(lines(['for-each-ref', '--format=%(refname)', 'refs/remotes/origin/docs-fixes/']));
+	return publishedVersions(lines(['tag', '--list', 'v*'])).map(({ tag, minor }) => {
 		const names = git(['ls-tree', '-r', '-z', '--name-only', tag, '--', ...sourcePaths]).toString().split('\0').filter(Boolean);
-		found.set(minor, { tag, minor, files: readTag(tag, names) });
-	}
-	return [...found.values()];
+		const files = readFiles(tag, names);
+		const branch = `refs/remotes/origin/${fixesBranch(tag)}`;
+		const fixed = branches.has(branch);
+		if (fixed) for (const [name, content] of readFiles(branch, names.filter(isPage), { optional: true })) files.set(name, content);
+		return { tag, minor, files, fixed };
+	});
 }
 
-/** Contenido de los archivos de una etiqueta con un solo proceso de git. */
-function readTag(tag, names) {
-	const output = git(['cat-file', '--batch'], { input: names.map((name) => `${tag}:${name}\n`).join('') });
+/** Contenido de varios archivos de una etiqueta o rama con un solo proceso de git. */
+function readFiles(ref, names, { optional = false } = {}) {
+	const output = git(['cat-file', '--batch'], { input: names.map((name) => `${ref}:${name}\n`).join('') });
 	const files = new Map();
 	let offset = 0;
 	for (const name of names) {
 		const end = output.indexOf('\n', offset);
-		const size = Number(output.subarray(offset, end).toString().split(' ')[2]);
-		if (!Number.isInteger(size)) throw new Error(`No se puede leer ${tag}:${name}`);
-		files.set(name, normalize(output.subarray(end + 1, end + 1 + size).toString('utf8')));
-		offset = end + 1 + size + 1;
+		const header = output.subarray(offset, end).toString();
+		offset = end + 1;
+		if (optional && header.endsWith(' missing')) continue;
+		const size = Number(header.split(' ')[2]);
+		if (!Number.isInteger(size)) throw new Error(`No se puede leer ${ref}:${name}`);
+		files.set(name, normalize(output.subarray(offset, offset + size).toString('utf8')));
+		offset += size + 1;
 	}
 	return files;
 }

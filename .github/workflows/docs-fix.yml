@@ -1,0 +1,51 @@
+name: Publish docs fix
+
+# Shows on the website a documentation fix that is already on main, without a new
+# version: see .github/scripts/docs-fix.mjs. It creates no tags and publishes
+# nothing to npm.
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Number of the merged pull request (it can only change documentation pages)
+        required: true
+        type: string
+      version:
+        description: Minor version to fix, such as 1.16 (the latest one when empty)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-fix
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish the fix
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      # Pushes the docs-fixes/vX.Y.Z branch.
+      contents: write
+      # Starts docs.yml: pushes made with the workflow token trigger nothing.
+      actions: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Copy the fix to the published version
+        env:
+          PULL_REQUEST: ${{ inputs.pull_request }}
+          VERSION: ${{ inputs.version }}
+        run: node .github/scripts/docs-fix.mjs
+      - name: Publish the documentation website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docs.yml --ref main
