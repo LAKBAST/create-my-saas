@@ -664,10 +664,10 @@ describe('AppController (e2e)', () => {
       return { open, opened };
     };
     const [saved, revoke, release] = [gate(), gate(), gate()];
-    let progress = '';
+    const reached = new Set<string>();
     const waitFor = async (step: string) => {
       const deadline = Date.now() + 5000;
-      while (progress !== step) {
+      while (!reached.has(step)) {
         const rows: unknown[] = await database.query(`SELECT 1 FROM pg_stat_activity
           WHERE datname = current_database() AND wait_event_type = 'Lock'`);
         if (rows.length) break;
@@ -684,7 +684,7 @@ describe('AppController (e2e)', () => {
       return revokeUserSessions(...args);
     });
     const reset = request(http).post(endpoint).send({ token, newPassword: 'new-password2' })
-      .then((response) => { progress = 'reset'; return response; });
+      .then((response) => { reached.add('reset'); return response; });
     let rotation: ReturnType<AuthService['refresh']> | undefined;
     let runnerSpy: { mockRestore: () => void } | undefined;
     try {
@@ -692,7 +692,7 @@ describe('AppController (e2e)', () => {
       const runner = database.createQueryRunner();
       const commit = runner.commitTransaction.bind(runner);
       jest.spyOn(runner, 'commitTransaction').mockImplementation(async () => {
-        progress = 'rotation';
+        reached.add('rotation');
         await release.opened;
         await commit();
       });
