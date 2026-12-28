@@ -47,6 +47,9 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
   migración `20261228_0011` (FastAPI) o ejecuta `pnpm db:migrate` (Fastify, migración
   `0005_session_rotation`). Los tokens anulados antes de migrar conservan el
   comportamiento anterior hasta que caducan.
+- Next.js y React Router: al cambiar la contraseña en Cuenta, `/login` muestra el aviso
+  «Contraseña actualizada. Inicia sesión con la nueva contraseña.». Antes, la
+  protección de la página llevaba a `/login?next=/account` y el aviso no salía.
 
 ### Changed
 

@@ -85,3 +85,17 @@ test('the sign-in page never shows its form to someone with a session', async ({
   await expect(heading(page, 'Espacio de trabajo')).toBeVisible();
   expect(await page.evaluate(() => window.formSeen)).toBe(false);
 });
+
+test('changing the password ends on the login page with its notice', async ({ page, baseURL }) => {
+  await session(page, baseURL);
+  await page.route('**/auth/password/change', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/auth/logout', (route) => route.fulfill({ status: 204 }));
+  await page.goto('/account');
+  await page.getByLabel('Contraseña actual').fill('old-password-1');
+  await page.getByLabel('Nueva contraseña', { exact: true }).fill('new-password-2');
+  await page.getByLabel('Confirmar nueva contraseña').fill('new-password-2');
+  await page.getByRole('button', { name: 'Cambiar contraseña' }).click();
+  await expect(page.getByRole('button', { name: 'Iniciar sesión' })).toBeVisible();
+  await expect(page.getByText('Contraseña actualizada. Inicia sesión con la nueva contraseña.')).toBeVisible();
+  await expect(page).toHaveURL(/\/login\?passwordChanged=1$/);
+});

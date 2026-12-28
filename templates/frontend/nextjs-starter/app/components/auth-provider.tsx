@@ -9,7 +9,9 @@ type AuthContextValue = {
   status: AuthStatus;
   user: User | null;
   signIn: (email: string, password: string) => Promise<void>;
-  signOut: () => Promise<void>;
+  /** ``destination`` replaces the login page a private page would send the visitor to. */
+  signOut: (destination?: string) => Promise<void>;
+  takeSignOutDestination: () => string | null;
   resendVerification: () => Promise<void>;
   completeOAuth: () => Promise<void>;
   getAccessToken: () => string;
@@ -22,6 +24,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const accessToken = useRef<string | null>(null);
   const sessionAttempt = useRef(0);
+  const signOutDestination = useRef<string | null>(null);
   // When the access token expires (epoch ms); it is renewed a minute before.
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const keepToken = useCallback((token: string | null) => {
@@ -70,15 +73,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     captureAnalyticsEvent("user_signed_in");
   }, [keepToken]);
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (destination?: string) => {
     ++sessionAttempt.current;
     try { await api.logout(); } finally {
+      signOutDestination.current = destination ?? null;
       keepToken(null);
       setUser(null);
       setStatus("anonymous");
       resetAnalyticsUser();
     }
   }, [keepToken]);
+
+  // Read once, so a later visit without a session keeps its own `next`.
+  const takeSignOutDestination = useCallback(() => {
+    const destination = signOutDestination.current;
+    signOutDestination.current = null;
+    return destination;
+  }, []);
 
   const resendVerification = useCallback(async () => {
     if (!accessToken.current) throw new Error("La sesión ha caducado. Inicia sesión de nuevo.");
@@ -91,7 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return accessToken.current;
   }, []);
 
-  return <AuthContext.Provider value={{ status, user, signIn, signOut, resendVerification, completeOAuth, getAccessToken }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ status, user, signIn, signOut, takeSignOutDestination, resendVerification, completeOAuth, getAccessToken }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

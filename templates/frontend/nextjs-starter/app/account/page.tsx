@@ -1,13 +1,11 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { useAuth } from "../components/auth-provider";
 import { api, ApiError } from "../lib/api";
 import styles from "../product.module.css";
 
 export default function AccountPage() {
-  const router = useRouter();
   const { user, resendVerification, signOut, getAccessToken } = useAuth();
   const [notice, setNotice] = useState<string>();
   const [sending, setSending] = useState(false);
@@ -25,8 +23,8 @@ export default function AccountPage() {
     setPasswordError(undefined); setChangingPassword(true);
     try {
       await api.changePassword(currentPassword, newPassword, getAccessToken());
-      await signOut();
-      router.replace("/login?passwordChanged=1");
+      // The protection of this page goes there: a second redirect from here would race with it.
+      await signOut("/login?passwordChanged=1");
     } catch (cause) {
       setPasswordError(cause instanceof ApiError && cause.code === "INVALID_CREDENTIALS" ? "La contraseña actual no es correcta. Si accedes con Google o GitHub, puedes crear una desde «¿Olvidaste tu contraseña?» en el inicio de sesión." : cause instanceof Error ? cause.message : "No se ha podido cambiar la contraseña.");
     } finally { setChangingPassword(false); }
