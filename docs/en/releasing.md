@@ -104,16 +104,36 @@ A typo in a published version is fixed without releasing another one:
 
 1. Merge into `main` a PR that only modifies pages in `docs/`, `CONTRIBUTING.md` or
    `website/src/content/docs/`. That way the next version has the fix too.
-2. In the Actions tab, run **Publish docs fix** on `main` with the number of that PR. To
-   fix an older version, enter it as well, for example `1.16`; each version needs its
-   own run.
+2. In the Actions tab, run **Publish docs fix** on `main` with the number of that PR. If
+   there are several, separate them with spaces in the order they were merged, for example
+   `123 124`. To fix an older version, enter it as well, for example `1.16`; each version
+   needs its own run.
+
+Do not start more than two runs at once: GitHub only keeps one waiting, and the next one
+cancels it. If a run shows up as cancelled, repeat it.
 
 The workflow copies the change to the `docs-fixes/vX.Y.Z` branch of that version and
 publishes the website again. It does not touch npm or the tags. It fails without
 changing anything if the PR is not merged, if it modifies other files, if it adds or
-removes pages, or if the text of that version is different and the change does not
-apply. When another patch is published, the website uses its tag and the previous
-branch is no longer needed.
+removes pages, if the text of that version is different and the change does not apply,
+or if the website does not build with the change, for example because it links to a
+section that is not published yet. It also fails while a version is being published:
+repeat it when that finishes.
+
+**If the change does not apply**, that part of the text had already changed on `main`. If
+it was in another PR that only touches pages and can be published too, run the workflow
+with both. Otherwise, for the latest version, publish a patch. For an older one, correct
+the text by hand on its `docs-fixes/vX.Y.Z` branch (create it from the tag if it does not
+exist) and run **Docs website** on `main`. Nothing checks that branch before you push it:
+if the website does not build, the previous one stays online, but nothing can be
+published until you fix it.
+
+**To undo a fix**, merge the PR that reverts it into `main` and run the workflow with the
+number of that PR and the same version.
+
+When another patch is published, the website uses its tag and the branch of the previous
+patch is no longer needed. If it is another minor version, do not delete the branch:
+`/vX.Y/` still uses it.
 
 ## Post-release verification
 

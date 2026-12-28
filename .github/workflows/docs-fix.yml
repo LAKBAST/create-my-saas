@@ -6,8 +6,8 @@ name: Publish docs fix
 on:
   workflow_dispatch:
     inputs:
-      pull_request:
-        description: Number of the merged pull request (it can only change documentation pages)
+      pull_requests:
+        description: Numbers of the merged pull requests, separated by spaces and in the order they were merged (they can only change documentation pages)
         required: true
         type: string
       version:
@@ -17,6 +17,8 @@ on:
 permissions:
   contents: read
 
+# GitHub only keeps one run waiting: a third one cancels it. That is why a run accepts
+# several pull requests.
 concurrency:
   group: docs-fix
   cancel-in-progress: false
@@ -36,15 +38,29 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          # The build runs the website's dependencies, which must not see the token.
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 24
           package-manager-cache: false
       - name: Copy the fix to the published version
+        id: fix
         env:
-          PULL_REQUEST: ${{ inputs.pull_request }}
+          PULL_REQUESTS: ${{ inputs.pull_requests }}
           VERSION: ${{ inputs.version }}
         run: node .github/scripts/docs-fix.mjs
+      - name: Build the website with the fix
+        if: steps.fix.outputs.changed == 'true'
+        run: bash scripts/ci-local.sh docs
+      - name: Push the fix
+        if: steps.fix.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.fix.outputs.branch }}
+        run: |
+          gh auth setup-git
+          node .github/scripts/docs-fix.mjs push
       - name: Publish the documentation website
         env:
           GH_TOKEN: ${{ github.token }}

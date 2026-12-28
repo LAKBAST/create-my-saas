@@ -101,14 +101,32 @@ Una errata de una versión publicada se corrige sin sacar otra:
 1. Fusiona en `main` una PR que solo modifique páginas de `docs/`, `CONTRIBUTING.md` o
    `website/src/content/docs/`. Así la siguiente versión también la lleva.
 2. En la pestaña Actions, ejecuta **Publish docs fix** en `main` con el número de esa PR.
-   Para corregir una versión anterior, indica también cuál, por ejemplo `1.16`; hace
-   falta una ejecución por versión.
+   Si son varias, sepáralas con espacios en el orden en que se fusionaron, por ejemplo
+   `123 124`. Para corregir una versión anterior, indica también cuál, por ejemplo
+   `1.16`; hace falta una ejecución por versión.
+
+No lances más de dos ejecuciones a la vez: GitHub solo deja una en espera y la
+siguiente la cancela. Si alguna aparece como cancelada, repítela.
 
 El workflow copia el cambio a la rama `docs-fixes/vX.Y.Z` de esa versión y vuelve a
 publicar la web. No toca npm ni los tags. Falla sin cambiar nada si la PR no está
-fusionada, si modifica otros archivos, si añade o quita páginas o si el texto de esa
-versión es distinto y no se puede aplicar. Al publicar otro parche, la web usa su tag y
-la rama anterior ya no hace falta.
+fusionada, si modifica otros archivos, si añade o quita páginas, si el texto de esa
+versión es distinto y no se puede aplicar o si la web no compila con el cambio, por
+ejemplo porque enlaza a una sección aún sin publicar. También falla mientras se publica
+una versión: repítelo cuando termine.
+
+**Si el cambio no se puede aplicar**, esa parte del texto ya había cambiado en `main`. Si
+fue en otra PR que solo toca páginas y también se puede publicar, ejecuta el workflow con
+las dos. Si no, en la última versión, publica un parche. En una anterior, corrige el texto
+a mano en su rama `docs-fixes/vX.Y.Z` (créala desde el tag si no existe) y ejecuta **Docs
+website** en `main`. Nadie comprueba esa rama antes de subirla: si la web no compila,
+sigue publicada la de antes, pero no se puede publicar nada hasta que la arregles.
+
+**Para deshacer una corrección**, fusiona en `main` la PR que la revierte y ejecuta el
+workflow con el número de esa PR y la misma versión.
+
+Al publicar otro parche, la web usa su tag y la rama del parche anterior ya no hace falta.
+Si lo que sale es otra versión menor, no borres la rama: `/vX.Y/` la sigue usando.
 
 ## Verificación posterior
 

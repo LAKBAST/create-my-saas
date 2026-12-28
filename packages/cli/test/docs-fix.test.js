@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { isPage, publishedVersions, publishFix } from '../../../.github/scripts/docs-fix.mjs';
+import { isPage, prepareFix, publishedVersions, pushFix } from '../../../.github/scripts/docs-fix.mjs';
 import { prepare } from '../../../.github/scripts/release.mjs';
 
 const script = fileURLToPath(new URL('../../../.github/scripts/docs-fix.mjs', import.meta.url));
@@ -50,14 +50,19 @@ function repository(t) {
   const branches = () => remote('for-each-ref', '--format=%(refname:short)', 'refs/heads/docs-fixes').split('\n').filter(Boolean);
   const read = (tag, file) => remote('show', `docs-fixes/${tag}:${file}`);
   const commits = (tag) => Number(remote('rev-list', '--count', `docs-fixes/${tag}`));
-  const fix = (number, version) => publishFix(root, { pullRequest: String(number), version });
+  const prepareOnly = (number, version) => prepareFix(root, { pullRequest: String(number), version });
+  const fix = (number, version) => {
+    const result = prepareOnly(number, version);
+    if (result.changed) pushFix(root, result.branch);
+    return result;
+  };
 
   write(page, text('Frist', 'Lsat'));
   write('.github/workflows/ci.yml', 'on: push\n');
   release('1.16.0');
   write(english, text('Fisrt'));
   release('1.17.0');
-  return { root, git, write, release, pullRequest, branches, read, commits, fix };
+  return { root, git, write, release, pullRequest, remote, branches, read, commits, prepareOnly, fix };
 }
 
 test('a fix reaches the latest version and, on request, an older one', (t) => {
@@ -72,6 +77,7 @@ test('a fix reaches the latest version and, on request, an older one', (t) => {
   assert.equal(read('v1.16.0', page), text('First', 'Lsat'));
   // The branch has nothing but pages, and the checkout and the tags are intact.
   assert.equal(git('ls-tree', '-r', '--name-only', 'origin/docs-fixes/v1.17.0'), `${english}\n${page}\n`);
+  assert.match(git('ls-tree', '-r', '--format=%(objectmode)', 'origin/docs-fixes/v1.17.0'), /^(100644\n){2}$/);
   assert.equal(git('status', '--porcelain'), '');
   assert.equal(git('show', `v1.17.0:${page}`), text('Frist', 'Lsat'));
   assert.equal(git('tag', '--list'), 'v1.16.0\nv1.17.0\n');
@@ -93,13 +99,140 @@ test('fixes add up and repeating one changes nothing', (t) => {
   assert.equal(commits('v1.17.0'), 3);
 });
 
-test('squashed pull requests are found too', (t) => {
-  const { git, write, read, fix } = repository(t);
-  write(page, text('First', 'Lsat'));
-  git('commit', '-q', '-a', '-m', 'docs: Fix the guide (#7)');
-  git('push', '-q', 'origin', 'main');
-  assert.equal(fix(7).changed, true);
+test('only the change of the pull request is copied, not the rest of the page on main', (t) => {
+  const { pullRequest, read, fix } = repository(t);
+  pullRequest(5, { [page]: text('Frist', 'Not published yet'), [english]: text('Not published yet') });
+  pullRequest(6, { [page]: text('First', 'Not published yet') });
+  fix(6);
   assert.equal(read('v1.17.0', page), text('First', 'Lsat'));
+  assert.equal(read('v1.17.0', english), text('Fisrt'));
+});
+
+test('merging and copying a revert undoes a fix', (t) => {
+  const { pullRequest, read, fix } = repository(t);
+  pullRequest(5, { [page]: text('Wrong', 'Lsat') });
+  fix(5);
+  pullRequest(6, { [page]: text('Frist', 'Lsat') });
+  assert.equal(fix(6).changed, true);
+  assert.equal(read('v1.17.0', page), text('Frist', 'Lsat'));
+});
+
+test('the number must be that of a pull request merged into main', (t) => {
+  const { git, write, pullRequest, read, fix } = repository(t);
+  pullRequest(10, { [page]: text('Frist', 'Last') });
+  assert.throws(() => fix(1), /#1 is not merged into main/);
+  // Direct commits that mention a number, with any title.
+  for (const [number, title] of [[7, 'docs: Fix the guide (#7)'], [8, 'Merge pull request #8 from LAKBAST/pr-8']]) {
+    write(page, text(title, 'Last'));
+    git('commit', '-q', '-a', '-m', title);
+    assert.throws(() => fix(number), new RegExp(`#${number} is not merged into main`));
+  }
+  git('push', '-q', 'origin', 'main');
+  for (const number of [7, 8]) assert.throws(() => fix(number), new RegExp(`#${number} is not merged into main`));
+  // #12 was merged into the branch of #13, not into main.
+  git('checkout', '-q', '-b', 'pr-13');
+  git('checkout', '-q', '-b', 'pr-12');
+  write(english, text('First'));
+  git('commit', '-q', '-a', '-m', 'docs: Change');
+  git('checkout', '-q', 'pr-13');
+  git('merge', '-q', '--no-ff', '-m', 'Merge pull request #12 from LAKBAST/pr-12', 'pr-12');
+  git('checkout', '-q', 'main');
+  git('merge', '-q', '--no-ff', '-m', 'Merge pull request #13 from LAKBAST/pr-13', 'pr-13');
+  git('push', '-q', 'origin', 'main');
+  assert.throws(() => fix(12), /#12 is not merged into main/);
+  fix(13);
+  assert.equal(read('v1.17.0', english), text('First'));
+});
+
+test('nothing is pushed until the website has been built, and never over the work of others', (t) => {
+  const { root, git, remote, pullRequest, branches, read, prepareOnly } = repository(t);
+  pullRequest(5, { [page]: text('First', 'Lsat') });
+  const { branch } = prepareOnly(5);
+  // What the website reads already has the fix.
+  assert.equal(git('show', `origin/${branch}:${page}`), text('First', 'Lsat'));
+  assert.deepEqual(branches(), []);
+  pushFix(root, branch);
+  assert.equal(read('v1.17.0', page), text('First', 'Lsat'));
+
+  pullRequest(6, { [page]: text('The first', 'Lsat') });
+  prepareOnly(6);
+  const other = remote('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit-tree', `${branch}^{tree}`, '-p', branch, '-m', 'Other').trim();
+  remote('update-ref', `refs/heads/${branch}`, other);
+  assert.throws(() => pushFix(root, branch), /rejected/);
+  assert.equal(remote('rev-parse', branch).trim(), other);
+  for (const invalid of [undefined, '', 'main', 'docs-fixes/v1.17.0:refs/heads/main', '--all']) assert.throws(() => pushFix(root, invalid), /The branch must be like/);
+});
+
+test('a fix waits for the version that is being published', (t) => {
+  const { git, write, pullRequest, branches, fix } = repository(t);
+  const bump = (version) => {
+    write('package.json', `${JSON.stringify({ version }, null, 2)}\n`);
+    git('commit', '-q', '-a', '-m', `chore: Release v${version}`);
+    git('push', '-q', 'origin', 'main');
+  };
+  bump('1.17.1');
+  pullRequest(5, { [page]: text('First', 'Lsat') });
+  for (const version of [undefined, '1.17']) assert.throws(() => fix(5, version), /Se está publicando la 1\.17\.1; repítelo cuando termine/);
+  assert.deepEqual(branches(), []);
+  // The older versions do not change.
+  assert.equal(fix(5, '1.16').tag, 'v1.16.0');
+  git('tag', 'v1.17.1', 'HEAD^');
+  assert.equal(fix(5).tag, 'v1.17.1');
+});
+
+test('a run accepts several pull requests and tells the workflow what to push', (t) => {
+  const { root, git, pullRequest, branches } = repository(t);
+  pullRequest(5, { [page]: text('First', 'Lsat') });
+  pullRequest(6, { [page]: text('The first', 'Lsat') });
+  const output = join(root, '..', 'output');
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, PULL_REQUESTS: '5 6', VERSION: '', BRANCH: 'docs-fixes/v1.17.0', GITHUB_OUTPUT: output } });
+  assert.equal(run().status, 0);
+  assert.equal(readFileSync(output, 'utf8'), 'branch=docs-fixes/v1.17.0\nchanged=true\n');
+  assert.equal(git('show', `origin/docs-fixes/v1.17.0:${page}`), text('The first', 'Lsat'));
+  assert.deepEqual(branches(), []);
+  assert.equal(run('push').status, 0);
+  assert.deepEqual(branches(), ['docs-fixes/v1.17.0']);
+  assert.equal(run().status, 0);
+  assert.match(readFileSync(output, 'utf8'), /changed=false\n$/);
+});
+
+test('the website takes only the pages from the fixes branch', (t) => {
+  const { root, git, write, release } = repository(t);
+  const nav = (label) => `${JSON.stringify([{ label: { es: label, en: label }, items: [{ key: 'home', es: 'referencia/guide', en: 'reference/guide' }] }])}\n`;
+  const project = (name) => `${JSON.stringify({ name, version: '1.17.1' })}\n`;
+  for (const file of ['.github/scripts/docs-fix.mjs', 'website/scripts/sync-docs.mjs']) cpSync(fileURLToPath(new URL(`../../../${file}`, import.meta.url)), join(root, file), { recursive: true });
+  write('website/public/.gitkeep', '');
+  write('website/scripts/docs-nav-legacy.json', nav('Legacy'));
+  write('website/src/data/docs-nav.json', nav('Tag'));
+  write('docs/en/contributing.md', '# Contributing\n');
+  write('docs/x.schema.json', '{"from":"tag"}\n');
+  release('1.17.1');
+  // As if someone had pushed more than pages to it.
+  git('checkout', '-q', '-b', 'hand-made');
+  write('package.json', project('from-branch'));
+  write('website/src/data/docs-nav.json', nav('Branch'));
+  write('docs/x.schema.json', '{"from":"branch"}\n');
+  write(page, text('First'));
+  git('commit', '-q', '-a', '-m', 'Fix');
+  git('update-ref', 'refs/remotes/origin/docs-fixes/v1.17.1', 'HEAD');
+  git('checkout', '-q', 'main');
+  const sync = () => spawnSync(process.execPath, ['website/scripts/sync-docs.mjs'], { cwd: root, encoding: 'utf8' });
+  const generated = (file) => readFileSync(join(root, 'website', file), 'utf8');
+  const { status, stderr } = sync();
+  assert.equal(status, 0, stderr);
+  assert.match(generated('.generated/docs/1.17/es/referencia/guide.md'), /\nFirst\n/);
+  assert.equal(generated('public/schemas/x.schema.json'), '{"from":"tag"}\n');
+  const [latest] = JSON.parse(generated('src/data/versions.json'));
+  assert.notEqual(latest.package, 'from-branch');
+  assert.equal(latest.nav[0].label.es, 'Tag');
+
+  // A broken page is reported where it has to be corrected.
+  git('checkout', '-q', 'hand-made');
+  write(page, 'No title\n');
+  git('commit', '-q', '-a', '-m', 'Break');
+  git('update-ref', 'refs/remotes/origin/docs-fixes/v1.17.1', 'HEAD');
+  git('checkout', '-q', 'main');
+  assert.match(sync().stderr, /Error: docs-fixes\/v1\.17\.1:docs\/guide\.md debe empezar por un título/);
 });
 
 test('anything other than a clean change to existing pages is rejected without pushing', (t) => {
@@ -126,12 +259,12 @@ test('anything other than a clean change to existing pages is rejected without p
 test('the inputs are validated before running anything', (t) => {
   const { root } = repository(t);
   for (const pullRequest of [undefined, '', '0', '-1', '5 ', '#5', '$(id)', '--all', '5\n6']) {
-    assert.throws(() => publishFix(root, { pullRequest }), /must be a number/, String(pullRequest));
+    assert.throws(() => prepareFix(root, { pullRequest }), /must be a number/, String(pullRequest));
   }
   for (const version of ['1', 'v1.16', '1.16.0', '1.16;id', '--all', '1.16\n']) {
-    assert.throws(() => publishFix(root, { pullRequest: '5', version }), /must be a minor version/, version);
+    assert.throws(() => prepareFix(root, { pullRequest: '5', version }), /must be a minor version/, version);
   }
-  const { status, stderr } = spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8', env: { ...process.env, PULL_REQUEST: '5', VERSION: '', GITHUB_ACTIONS: 'true' } });
+  const { status, stderr } = spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8', env: { ...process.env, PULL_REQUESTS: '5', VERSION: '', GITHUB_ACTIONS: 'true' } });
   assert.equal(status, 1);
   assert.match(stderr, /^::error::#5 is not merged into main/);
 });

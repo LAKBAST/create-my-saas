@@ -110,7 +110,7 @@ function navOf(files) {
 }
 
 async function writeVersion(version) {
-	const { id, ref, prefix, files, nav } = version;
+	const { id, ref, prefix, files, nav, fixed } = version;
 	const schemas = [...files.keys()].filter((file) => /^docs\/[^/]+\.json$/.test(file));
 	for (const file of schemas) await write(path.join(publicDir, prefix, 'schemas', path.basename(file)), files.get(file));
 
@@ -120,14 +120,16 @@ async function writeVersion(version) {
 		for (const [source, page] of published) {
 			const editUrl = (version.latest || id === 'next') && working.has(source) ? `editUrl: ${repo}/edit/main/${source}\n` : '';
 			const content = files.get(source);
+			// Para saber dónde corregirla.
+			const origin = `${fixed?.has(source) ? fixesBranch(ref) : ref}:${source}`;
 			let output;
 			if (source.startsWith('website/')) {
 				// Ya tiene frontmatter y sus enlaces son relativos a la web.
-				if (!content.startsWith('---\n')) throw new Error(`${ref}:${source} debe empezar por su frontmatter`);
+				if (!content.startsWith('---\n')) throw new Error(`${origin} debe empezar por su frontmatter`);
 				output = `---\n${editUrl}${content.slice(4)}`;
 			} else {
 				const match = content.match(/^#\s+(.+)\n/);
-				if (!match) throw new Error(`${ref}:${source} debe empezar por un título "# ..."`);
+				if (!match) throw new Error(`${origin} debe empezar por un título "# ..."`);
 				// Desde la página se sube hasta la raíz de la web: idioma, versión y ruta.
 				const toRoot = '../'.repeat((lang === 'en' ? 1 : 0) + (prefix ? 1 : 0) + page.split('/').length);
 				const link = (target) => {
@@ -213,9 +215,9 @@ function readReleases() {
 		const names = git(['ls-tree', '-r', '-z', '--name-only', tag, '--', ...sourcePaths]).toString().split('\0').filter(Boolean);
 		const files = readFiles(tag, names);
 		const branch = `refs/remotes/origin/${fixesBranch(tag)}`;
-		const fixed = branches.has(branch);
-		if (fixed) for (const [name, content] of readFiles(branch, names.filter(isPage), { optional: true })) files.set(name, content);
-		return { tag, minor, files, fixed };
+		if (!branches.has(branch)) return { tag, minor, files };
+		const fixed = new Map([...readFiles(branch, names.filter(isPage), { optional: true })].filter(([name, content]) => content !== files.get(name)));
+		return { tag, minor, files: new Map([...files, ...fixed]), fixed };
 	});
 }
 

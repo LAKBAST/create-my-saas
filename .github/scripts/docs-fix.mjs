@@ -1,7 +1,12 @@
 // Copies a documentation fix that is already on main to a published version, so
 // that the website shows it without waiting for the next release.
 //
-// Usage: PULL_REQUEST=123 [VERSION=1.16] node .github/scripts/docs-fix.mjs
+// Usage: PULL_REQUESTS="123 124" [VERSION=1.16] node .github/scripts/docs-fix.mjs
+//        BRANCH=docs-fixes/v1.17.5 node .github/scripts/docs-fix.mjs push
+//
+// The first command only moves refs/remotes/origin/docs-fixes/vX.Y.Z in this clone,
+// so that the website can be built with the fix. The second one publishes it: a fix
+// that breaks the website would also break every build after it.
 //
 // Each tag has its own branch, docs-fixes/vX.Y.Z, that website/scripts/sync-docs.mjs
 // reads instead of the tag. It stops being used when the next patch is tagged,
@@ -9,7 +14,7 @@
 // no history in common with main: GitHub does not let the workflow token push
 // workflow files that are not on another branch, as those of an old tag.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -22,6 +27,7 @@ const trailer = 'Docs-Fix';
 export const isPage = (file) => file === 'CONTRIBUTING.md' || /^(docs|website\/src\/content\/docs)\/.+\.md$/.test(file);
 
 export const fixesBranch = (tag) => `docs-fixes/${tag}`;
+const trackingRef = (branch) => `refs/remotes/origin/${branch}`;
 
 /** Last patch of each minor version with a website, newest first. */
 export function publishedVersions(tags) {
@@ -34,8 +40,8 @@ export function publishedVersions(tags) {
   return versions.filter(({ minor }, index) => versions.findIndex((other) => other.minor === minor) === index).map(({ tag, minor }) => ({ tag, minor }));
 }
 
-/** Applies the pull request to the fixes branch and pushes it. Pushes nothing when it throws. */
-export function publishFix(root, { pullRequest, version = '' }) {
+/** Applies the pull request to the fixes branch of this clone, without pushing it. */
+export function prepareFix(root, { pullRequest, version = '' }) {
   if (!/^[1-9]\d{0,8}$/.test(pullRequest ?? '')) throw new Error('The pull request must be a number, for example 123');
   if (version && !/^\d+\.\d+$/.test(version)) throw new Error('The version must be a minor version, for example 1.16');
 
@@ -52,15 +58,18 @@ export function publishFix(root, { pullRequest, version = '' }) {
   const pagesOf = (ref) => git('ls-tree', '-r', '-z', '--name-only', ref).split('\0').filter(isPage);
 
   try {
-    const versions = publishedVersions(git('tag', '--list', 'v*').split('\n'));
+    const tags = git('tag', '--list', 'v*').split('\n');
+    // The tag that is about to appear would replace the one that gets the fix.
+    const { version: current } = JSON.parse(git('show', 'origin/main:package.json'));
+    if (!tags.includes(`v${current}`) && (!version || current.startsWith(`${version}.`))) throw new Error(`Se está publicando la ${current}; repítelo cuando termine`);
+    const versions = publishedVersions(tags);
     const target = version ? versions.find(({ minor }) => minor === version) : versions[0];
     if (!target) throw new Error(version ? `The website has no version ${version}. Available: ${versions.map(({ minor }) => minor).join(', ')}` : 'There are no published versions');
     const { tag } = target;
 
-    // Merges and squashes carry the number of the pull request in their title.
-    const history = git('log', '--first-parent', '--format=%H%x1f%s', 'origin/main').split('\n').map((line) => line.split('\x1f'));
-    const merged = history.find(([, subject]) => subject.startsWith(`Merge pull request #${pullRequest} `))
-      ?? history.find(([, subject]) => subject.endsWith(` (#${pullRequest})`));
+    // Only merge commits: anyone can mention (#123) in the title of any other commit.
+    const history = git('log', '--first-parent', '--merges', '--format=%H%x1f%s', 'origin/main').split('\n').map((line) => line.split('\x1f'));
+    const merged = history.find(([, subject]) => subject?.startsWith(`Merge pull request #${pullRequest} `));
     if (!merged) throw new Error(`#${pullRequest} is not merged into main`);
     const [commit] = merged;
 
@@ -74,7 +83,7 @@ export function publishFix(root, { pullRequest, version = '' }) {
     if (!files.length) throw new Error(`#${pullRequest} does not change anything`);
 
     const branch = fixesBranch(tag);
-    const remote = `refs/remotes/origin/${branch}`;
+    const remote = trackingRef(branch);
     const result = { tag, branch, skipped: [] };
     if (succeeds('merge-base', '--is-ancestor', commit, `refs/tags/${tag}`)) return { ...result, changed: false, reason: `${tag} already includes #${pullRequest}` };
     let tip = succeeds('rev-parse', '--verify', '--quiet', remote) ? git('rev-parse', remote) : undefined;
@@ -116,19 +125,34 @@ export function publishFix(root, { pullRequest, version = '' }) {
     const tree = git('write-tree');
     if (tree === git('rev-parse', `${tip}^{tree}`)) return { ...result, changed: false, reason: `${tag} already has the text of #${pullRequest}` };
     const fix = git('commit-tree', tree, '-p', tip, '-m', `docs: Corregir la documentación de ${tag} (#${pullRequest})`, '-m', `${trailer}: ${commit}`);
-    // Never forced: a push from somewhere else makes it fail instead of being lost.
-    git('push', '--quiet', 'origin', `${fix}:refs/heads/${branch}`);
+    git('update-ref', remote, fix);
     return { ...result, changed: true };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
+/** Publishes the prepared branch. Never forced: it fails if someone else has pushed to it. */
+export function pushFix(root, branch) {
+  if (!/^docs-fixes\/v\d+\.\d+\.\d+$/.test(branch ?? '')) throw new Error('The branch must be like docs-fixes/v1.17.5');
+  execFileSync('git', ['push', '--quiet', 'origin', `${trackingRef(branch)}:refs/heads/${branch}`], { cwd: root, stdio: 'pipe' });
+}
+
+/** Several pull requests go in the given order, each one on top of the previous one. */
+function prepareAll(root, { PULL_REQUESTS = '', VERSION, GITHUB_OUTPUT }) {
+  const results = PULL_REQUESTS.trim().split(/\s+/).map((pullRequest) => {
+    const result = prepareFix(root, { pullRequest, version: VERSION });
+    console.log(result.changed ? `Prepared ${result.branch} with #${pullRequest}` : `${result.reason}: nothing to change`);
+    if (result.skipped.length) console.log(`Not in this version: ${result.skipped.join(', ')}`);
+    return result;
+  });
+  if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, `branch=${results[0].branch}\nchanged=${results.some(({ changed }) => changed)}\n`);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const { changed, reason, branch, skipped } = publishFix(process.cwd(), { pullRequest: process.env.PULL_REQUEST, version: process.env.VERSION });
-    console.log(changed ? `Updated ${branch}` : `${reason}: nothing to change`);
-    if (skipped.length) console.log(`Not in this version: ${skipped.join(', ')}`);
+    if (process.argv[2] === 'push') pushFix(process.cwd(), process.env.BRANCH);
+    else prepareAll(process.cwd(), process.env);
   } catch (error) {
     console.error(`${process.env.GITHUB_ACTIONS === 'true' ? '::error::' : ''}${error.message}`);
     process.exitCode = 1;
