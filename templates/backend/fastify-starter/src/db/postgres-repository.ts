@@ -46,6 +46,7 @@ type SessionRow = {
   access_expires_at: Date;
   refresh_expires_at: Date;
   revoked_at: Date | null;
+  replaced_by_id: string | null;
 };
 
 function publicUser(row: UserRow): StoredUser {
@@ -81,6 +82,7 @@ function session(row: SessionRow): StoredSession {
     accessExpiresAt: row.access_expires_at,
     refreshExpiresAt: row.refresh_expires_at,
     revokedAt: row.revoked_at,
+    replacedById: row.replaced_by_id,
   };
 }
 
@@ -110,8 +112,28 @@ export class PostgresSessionRepository implements SessionRepository {
     return rows[0] ? publicUser(rows[0]) : undefined;
   }
 
-  async updateUserPassword(userId: string, passwordHash: string): Promise<void> {
-    await this.sql`update users set password_hash = ${passwordHash} where id = ${userId}`;
+  async resetUserPassword(input: { tokenHash: string; passwordHash: string }): Promise<boolean> {
+    return this.sql.begin(async (transaction) => {
+      const tokens = await transaction<{ user_id: string }[]>`
+        select user_id from auth_tokens
+        where token_hash = ${input.tokenHash} and kind = 'password_reset' and used_at is null and expires_at > now()
+        for update
+      `;
+      if (!tokens[0]) return false;
+      const userId = tokens[0].user_id;
+      // Rotation takes the same row lock: a stolen session cannot be renewed between
+      // the new password and the revocation. The previous password is not compared,
+      // because recovery must work whatever it is.
+      const users = await transaction`select id from users where id = ${userId} and is_active = true for update`;
+      if (!users[0]) return false;
+      await transaction`update auth_tokens set used_at = now() where token_hash = ${input.tokenHash}`;
+      await transaction`update users set password_hash = ${input.passwordHash} where id = ${userId}`;
+      await transaction`
+        update browser_sessions set revoked_at = now()
+        where user_id = ${userId} and revoked_at is null
+      `;
+      return true;
+    });
   }
 
   async changeUserPassword(input: { userId: string; expectedPasswordHash: string; passwordHash: string }): Promise<boolean> {
@@ -174,7 +196,7 @@ export class PostgresSessionRepository implements SessionRepository {
 
   async findActiveSessionByAccessHash(accessTokenHash: string): Promise<StoredSession | undefined> {
     const rows = await this.sql<SessionRow[]>`
-      select id, user_id, access_token_hash, refresh_token_hash, access_expires_at, refresh_expires_at, revoked_at
+      select id, user_id, access_token_hash, refresh_token_hash, access_expires_at, refresh_expires_at, revoked_at, replaced_by_id
       from browser_sessions
       where access_token_hash = ${accessTokenHash} and revoked_at is null and access_expires_at > now()
     `;
@@ -183,7 +205,7 @@ export class PostgresSessionRepository implements SessionRepository {
 
   async findActiveSessionByRefreshHash(refreshTokenHash: string): Promise<StoredSession | undefined> {
     const rows = await this.sql<SessionRow[]>`
-      select id, user_id, access_token_hash, refresh_token_hash, access_expires_at, refresh_expires_at, revoked_at
+      select id, user_id, access_token_hash, refresh_token_hash, access_expires_at, refresh_expires_at, revoked_at, replaced_by_id
       from browser_sessions
       where refresh_token_hash = ${refreshTokenHash} and revoked_at is null and refresh_expires_at > now()
     `;
@@ -192,7 +214,7 @@ export class PostgresSessionRepository implements SessionRepository {
 
   async findSessionByRefreshHash(refreshTokenHash: string): Promise<StoredSession | undefined> {
     const rows = await this.sql<SessionRow[]>`
-      select id, user_id, access_token_hash, refresh_token_hash, access_expires_at, refresh_expires_at, revoked_at
+      select id, user_id, access_token_hash, refresh_token_hash, access_expires_at, refresh_expires_at, revoked_at, replaced_by_id
       from browser_sessions
       where refresh_token_hash = ${refreshTokenHash}
     `;
@@ -217,20 +239,21 @@ export class PostgresSessionRepository implements SessionRepository {
         select id from users where id = ${candidates[0].user_id} and is_active = true for update
       `;
       if (!users[0]) return undefined;
+      const replacementId = randomUUID();
       const previous = await transaction<SessionRow[]>`
-        update browser_sessions set revoked_at = now()
+        update browser_sessions set revoked_at = now(), replaced_by_id = ${replacementId}
         where id = ${input.previousSessionId} and revoked_at is null and refresh_expires_at > now()
-        returning id, user_id, access_token_hash, refresh_token_hash, access_expires_at, refresh_expires_at, revoked_at
+        returning id, user_id, access_token_hash, refresh_token_hash, access_expires_at, refresh_expires_at, revoked_at, replaced_by_id
       `;
       if (!previous[0]) return undefined;
       const rows = await transaction<SessionRow[]>`
         insert into browser_sessions (
           id, user_id, access_token_hash, refresh_token_hash, access_expires_at, refresh_expires_at
         ) values (
-          ${randomUUID()}, ${previous[0].user_id}, ${input.accessTokenHash}, ${input.refreshTokenHash},
+          ${replacementId}, ${previous[0].user_id}, ${input.accessTokenHash}, ${input.refreshTokenHash},
           ${input.accessExpiresAt}, ${input.refreshExpiresAt}
         )
-        returning id, user_id, access_token_hash, refresh_token_hash, access_expires_at, refresh_expires_at, revoked_at
+        returning id, user_id, access_token_hash, refresh_token_hash, access_expires_at, refresh_expires_at, revoked_at, replaced_by_id
       `;
       return session(rows[0]);
     });
@@ -241,7 +264,11 @@ export class PostgresSessionRepository implements SessionRepository {
   }
 
   async revokeSessionsForUser(userId: string): Promise<void> {
-    await this.sql`update browser_sessions set revoked_at = now() where user_id = ${userId} and revoked_at is null`;
+    await this.sql.begin(async (transaction) => {
+      // Wait for a rotation in progress, so its replacement is revoked too.
+      await transaction`select id from users where id = ${userId} for update`;
+      await transaction`update browser_sessions set revoked_at = now() where user_id = ${userId} and revoked_at is null`;
+    });
   }
 
   async createOneTimeToken(input: StoredOneTimeToken): Promise<void> {

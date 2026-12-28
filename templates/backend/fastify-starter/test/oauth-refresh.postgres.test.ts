@@ -30,13 +30,14 @@ integration('OAuth revokes a refresh replacement inserted before invalidation bu
     await sql`create table browser_sessions (
       id uuid primary key, user_id uuid not null references users(id),
       access_token_hash text, refresh_token_hash text,
-      access_expires_at timestamptz, refresh_expires_at timestamptz, revoked_at timestamptz
+      access_expires_at timestamptz, refresh_expires_at timestamptz, revoked_at timestamptz,
+      replaced_by_id uuid
     )`;
     const repository = new PostgresSessionRepository(sql);
     const user = await repository.createUser({ email: 'race@example.com', name: 'Race', passwordHash: 'untrusted' });
     const original = {
       id: randomUUID(), userId: user.id, accessTokenHash: 'old-access', refreshTokenHash: 'old-refresh',
-      accessExpiresAt: new Date(Date.now() + 60_000), refreshExpiresAt: new Date(Date.now() + 60_000), revokedAt: null,
+      accessExpiresAt: new Date(Date.now() + 60_000), refreshExpiresAt: new Date(Date.now() + 60_000), revokedAt: null, replacedById: null,
     };
     await repository.createSession(original);
     const rotatingRepository = new PostgresSessionRepository({
