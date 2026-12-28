@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode, type FormEvent } from "react";
-import { AppShell } from "../components/app-shell";
-import { ProtectedRoute } from "../components/protected-route";
+import { SectionLoading, Skeleton } from "../components/section-loading";
 import { useAuth } from "../lib/auth-context";
 import { useAdminAccess } from "../components/admin-access";
 import { ApiError, api, type AdminOverview, type AdminPage, type AdminQuery, type AdminUser, type AdminOrganization, type AdminSubscription, type AdminResource } from "../lib/api.client";
@@ -72,7 +71,8 @@ function Listing<T extends { id: string }>({ label, columns, load, refresh, onFo
       <label className="field">Buscar {label.toLowerCase()}<input type="search" maxLength={120} value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
       <button type="submit" className="btn btn-secondary">Buscar</button>
     </form>
-    {!current && <p className={styles.status} role="status">Cargando {label.toLowerCase()}…</p>}
+    {!result && <SectionLoading shape="lines" />}
+    {result && !current && <p className={styles.status} role="status">Cargando {label.toLowerCase()}…</p>}
     {current?.error && <div className={styles.status} role="alert"><p>{current.error}</p><button type="button" className="btn btn-secondary" onClick={() => setRetry((value) => value + 1)}>Reintentar consulta</button></div>}
     {current?.data && <>
       {current.data.items.length === 0 ? <p className={styles.status} role="status">No hay {label.toLowerCase()} para esta consulta.</p> : <div className={styles.tableContainer} tabIndex={0} role="region" aria-label={`Tabla de ${label.toLowerCase()}`}><table className={styles.table}>
@@ -104,7 +104,7 @@ function Overview({ days, refresh, onForbidden, resources }: { days: number; ref
     });
     return () => controller.abort();
   }, [days, getAccessToken, key, onForbidden]);
-  if (!current) return <p role="status">Cargando estadísticas…</p>;
+  if (!current) return <Skeleton />;
   if (current.error) return <p className="notice notice-danger" role="alert">{current.error} Usa Actualizar para volver a intentarlo.</p>;
   const overview = current.data!;
   const metrics = [
@@ -129,7 +129,7 @@ function Administration() {
   const [section, setSection] = useState("users");
   const revoke = useCallback(() => window.dispatchEvent(new Event("platform-admin-access-revoked")), []);
 
-  if (!access) return <p role="status">Comprobando acceso de administración…</p>;
+  if (!access) return <SectionLoading shape="page" />;
   if (access.status !== "allowed") return <section className={product.empty}>
     <h1>{access.status === "unsupported" ? "Administración no disponible" : access.status === "error" ? "No se pudo comprobar el acceso" : "Acceso restringido"}</h1>
     <p>{access.status === "unsupported" ? "Este backend no ofrece el panel de administración global." : access.status === "error" ? access.message : "Necesitas una cuenta verificada con un permiso de administración global. Ser administrador de una organización no concede este acceso."}</p>
@@ -151,9 +151,7 @@ function Administration() {
   </div>;
 }
 
-function AdminContent() {
+export default function AdminPage() {
   const { user } = useAuth();
-  return <AppShell><Administration key={user?.id} /></AppShell>;
+  return <Administration key={user?.id} />;
 }
-
-export default function AdminPage() { return <ProtectedRoute><AdminContent /></ProtectedRoute>; }

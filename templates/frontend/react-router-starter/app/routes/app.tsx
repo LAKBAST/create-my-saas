@@ -1,7 +1,5 @@
 import { Link } from "react-router";
-import { AppShell } from "../components/app-shell";
 import { Icon, type IconName } from "../components/icons";
-import { ProtectedRoute } from "../components/protected-route";
 import { useAuth } from "../lib/auth-context";
 import { privatePageMetadata } from "../lib/seo";
 import styles from "../product.module.css";
@@ -14,7 +12,7 @@ const shortcuts: Array<{ href: string; icon: IconName; label: string; title: str
   { href: "/settings", icon: "settings", label: "Configuración", title: "Espacio de trabajo", text: "Preferencias e integraciones de tu producto.", action: "Ver ajustes" },
 ];
 
-function Home() {
+export default function Home() {
   const { user } = useAuth();
   const steps = [
     { done: true, title: "Cuenta creada", text: "La sesión y las rutas protegidas ya funcionan." },
@@ -43,5 +41,3 @@ function Home() {
     </article>)}</div>
   </section>;
 }
-
-export default function Dashboard() { return <ProtectedRoute><AppShell><Home /></AppShell></ProtectedRoute>; }

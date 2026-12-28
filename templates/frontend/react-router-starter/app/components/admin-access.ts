@@ -4,7 +4,8 @@ import { useAuth } from "../lib/auth-context";
 
 type Access = { userId: string; retry: number; status: "allowed" | "denied" | "unsupported" | "error"; resources?: AdminResource[]; message?: string };
 
-export function useAdminAccess(retry = 0) {
+/** `page` repeats the check when it changes, without hiding the last answer meanwhile. */
+export function useAdminAccess(retry = 0, page?: string) {
   const { user, status, getAccessToken } = useAuth();
   const [access, setAccess] = useState<Access | null>(null);
   const userId = status === "authenticated" ? user?.id : undefined;
@@ -24,7 +25,7 @@ export function useAdminAccess(retry = 0) {
     const revoke = () => { controller.abort(); setAccess({ userId, retry, status: "denied" }); };
     window.addEventListener("platform-admin-access-revoked", revoke);
     return () => { controller.abort(); window.removeEventListener("platform-admin-access-revoked", revoke); };
-  }, [userId, getAccessToken, retry]);
+  }, [userId, getAccessToken, retry, page]);
 
   return access && access.userId === userId && access.retry === retry ? access : null;
 }

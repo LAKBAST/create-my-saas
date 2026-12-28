@@ -1,4 +1,4 @@
-import { index, route, type RouteConfig } from "@react-router/dev/routes";
+import { index, layout, route, type RouteConfig } from "@react-router/dev/routes";
 
 export default [
   index("routes/home.tsx"),
@@ -8,11 +8,13 @@ export default [
   route("reset-password", "routes/reset-password.tsx"),
   route("verify-email", "routes/verify-email.tsx"),
   route("auth/oauth/callback", "routes/oauth-callback.tsx"),
-  route("app", "routes/app.tsx"),
-  route("account", "routes/account.tsx"),
-  route("billing", "routes/billing.tsx"),
-  route("settings", "routes/settings.tsx"),
-  route("admin", "routes/admin.tsx"),
+  layout("routes/panel.tsx", [
+    route("app", "routes/app.tsx"),
+    route("account", "routes/account.tsx"),
+    route("billing", "routes/billing.tsx"),
+    route("settings", "routes/settings.tsx"),
+    route("admin", "routes/admin.tsx"),
+  ]),
   route("api/admin/*", "routes/admin-proxy.ts"),
   route("robots.txt", "routes/robots.txt.ts"),
   route("sitemap.xml", "routes/sitemap.xml.ts"),
