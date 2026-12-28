@@ -153,11 +153,22 @@ export class AuthService {
   }
 
   async resetPassword(token: string, newPassword: string): Promise<void> {
-    const record = await this.consumeToken(token, 'password_reset');
-    const user = await this.usersService.findById(record.userId);
-    if (!user?.isActive) throw new AppError('INVALID_RESET_TOKEN', 'The reset token is invalid or expired.', 400);
-    await this.usersService.updatePassword(user, await this.hashPassword(newPassword));
-    await this.revokeUserSessions(user.id);
+    // Argon2 runs before the transaction, so no lock waits for it.
+    const passwordHash = await this.hashPassword(newPassword);
+    await this.dataSource.transaction(async (manager) => {
+      const record = await this.consumeToken(token, 'password_reset', manager.getRepository(AuthToken));
+      const users = manager.getRepository(User);
+      // Refresh takes the same row lock: a stolen session cannot be renewed between
+      // the new password and the revocation. The previous password is not compared,
+      // because recovery must work whatever it is.
+      const user = await users.findOne({
+        where: { id: record.userId, isActive: true },
+        ...(this.dataSource.options?.type !== 'sqljs' ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+      });
+      if (!user) throw new AppError('INVALID_RESET_TOKEN', 'The reset token is invalid or expired.', 400);
+      await users.update(user.id, { passwordHash });
+      await this.revokeUserSessions(user.id, manager.getRepository(RefreshSession));
+    });
   }
 
   async verifyEmail(token: string): Promise<UserPublicDto> {
@@ -322,14 +333,14 @@ export class AuthService {
     const email = renderMessage(emailBrand({ ...process.env, FRONTEND_URL: this.config.get<string>('FRONTEND_URL') }), kind, { url, values: { name: user.name } });
     await this.secureEmail.send(user.email, email.subject, email.text, email.html);
   }
-  private async consumeToken(raw: string, kind: TokenKind): Promise<AuthToken> {
-    const record = await this.tokens.findOneBy({ tokenHash: this.hashToken(raw), kind, usedAt: IsNull() });
+  private async consumeToken(raw: string, kind: TokenKind, tokens = this.tokens): Promise<AuthToken> {
+    const record = await tokens.findOneBy({ tokenHash: this.hashToken(raw), kind, usedAt: IsNull() });
     if (!record || record.expiresAt <= new Date()) throw new AppError(kind === 'password_reset' ? 'INVALID_RESET_TOKEN' : 'INVALID_VERIFICATION_TOKEN', kind === 'password_reset' ? 'Reset token is invalid or expired.' : 'Verification token is invalid or expired.', 400);
-    const result = await this.tokens.update({ id: record.id, usedAt: IsNull() }, { usedAt: new Date() });
+    const result = await tokens.update({ id: record.id, usedAt: IsNull() }, { usedAt: new Date() });
     if (!result.affected) throw new AppError(kind === 'password_reset' ? 'INVALID_RESET_TOKEN' : 'INVALID_VERIFICATION_TOKEN', kind === 'password_reset' ? 'Reset token is invalid or expired.' : 'Verification token is invalid or expired.', 400);
     return record;
   }
-  private revokeUserSessions(userId: string, sessions = this.sessions): Promise<unknown> { return sessions.update({ userId, revokedAt: IsNull() }, { revokedAt: new Date() }); }
+  private revokeUserSessions(userId: string, sessions: Repository<RefreshSession>): Promise<unknown> { return sessions.update({ userId, revokedAt: IsNull() }, { revokedAt: new Date() }); }
   private hashPassword(value: string): Promise<string> { return argon2.hash(value, { type: argon2.argon2id }); }
   private newOpaqueToken(): string { return randomBytes(48).toString('base64url'); }
   private hashToken(value: string): string { return createHash('sha256').update(value).digest('hex'); }
