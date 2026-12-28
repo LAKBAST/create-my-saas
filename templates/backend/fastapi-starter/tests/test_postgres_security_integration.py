@@ -47,6 +47,7 @@ from src.modules.users.model import (
     OAuthAccount,
     OAuthState,
     OneTimeToken,
+    RefreshToken,
     Subscription,
     TokenPurpose,
     User,
@@ -213,7 +214,6 @@ class PostgresSecurityIntegrationTests(unittest.IsolatedAsyncioTestCase):
         _, replacement = outcomes[0]
         _, oauth_token = outcomes[1]
         async with SessionLocal() as db:
-            from src.modules.users.model import RefreshToken
             tokens = (await db.execute(select(RefreshToken).where(RefreshToken.user_id == user.id))).scalars().all()
             by_hash = {token.token_hash: token for token in tokens}
             self.assertIsNotNone(by_hash[token_hash(original)].revoked_at)
@@ -293,6 +293,12 @@ class PostgresSecurityIntegrationTests(unittest.IsolatedAsyncioTestCase):
                             headers={"X-CSRF-Token": prior_csrf},
                         )
                         self.assertEqual(refresh.status_code, 200 if verified else 401)
+                        if not verified:
+                            # OAuth revoked that token without rotating it, so
+                            # it says nothing about the owner's new session.
+                            self.assertIsNotNone(
+                                await self._refresh(cb.cookies.get(settings.refresh_cookie_name))
+                            )
 
     async def test_oauth_state_uses_real_postgres_claiming_and_s256_pkce(self):
         enabled_settings = Settings(**{**oauth.settings.__dict__, "oauth_enabled": True})
@@ -835,6 +841,89 @@ class PostgresSecurityIntegrationTests(unittest.IsolatedAsyncioTestCase):
                             login = await client.post("/auth/login", json={"email": email, "password": password})
                             self.assertEqual(login.status_code, 401)
                         self.assertIsNotNone(await self._refresh(results["oauth"]))
+
+    async def test_password_reset_revokes_a_session_refreshed_while_it_runs(self):
+        import httpx
+        from main import app
+        from src.core import middleware as middleware_module
+
+        email = "reset-race@example.com"
+        revoke_all = AuthService.revoke_all
+        with patch.object(
+            middleware_module,
+            "settings",
+            Settings(**{**middleware_module.settings.__dict__, "rate_limit_enabled": False}),
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://testserver",
+            ) as client:
+                for endpoint in ("/auth/password/reset/confirm", "/users/password-reset/confirm"):
+                    with self.subTest(endpoint):
+                        await self._reset_database()
+                        user = await self._create_user(email)
+                        async with SessionLocal() as db:
+                            auth = AuthService(db, UserRepository(db))
+                            _, stolen = await auth.issue_session(user)
+                            reset_token = await auth.create_one_time_token(user, TokenPurpose.PASSWORD_RESET)
+                        saved, revoke = asyncio.Event(), asyncio.Event()
+                        rotated, release = asyncio.Event(), asyncio.Event()
+
+                        async def delayed_revoke_all(service, user_id):
+                            saved.set()
+                            await revoke.wait()
+                            await revoke_all(service, user_id)
+
+                        async def rotate():
+                            async with SessionLocal() as db:
+                                commit = db.commit
+
+                                async def delayed_commit():
+                                    rotated.set()
+                                    await release.wait()
+                                    await commit()
+
+                                with patch.object(db, "commit", side_effect=delayed_commit):
+                                    return await AuthService(db, UserRepository(db)).refresh(stolen)
+
+                        async def wait_for(done):
+                            async with asyncio.timeout(5), SessionLocal() as db:
+                                while not done() and not await db.scalar(text(
+                                    "SELECT count(*) FROM pg_stat_activity "
+                                    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                                )):
+                                    await db.rollback()
+                                    await asyncio.sleep(0.01)
+
+                        with patch.object(AuthService, "revoke_all", new=delayed_revoke_all):
+                            reset = asyncio.create_task(
+                                client.post(endpoint, json={"token": reset_token, "newPassword": "new-password2"})
+                            )
+                            rotation = None
+                            try:
+                                await asyncio.wait_for(saved.wait(), 5)
+                                rotation = asyncio.create_task(rotate())
+                                # Either the refresh waits for the reset, or it is
+                                # about to commit a session the reset cannot see.
+                                await wait_for(rotated.is_set)
+                                revoke.set()
+                                await wait_for(reset.done)
+                            finally:
+                                revoke.set()
+                                release.set()
+                                await asyncio.gather(reset, *([rotation] if rotation else []), return_exceptions=True)
+
+                        self.assertEqual(reset.result().status_code, 204)
+                        self.assertIsNone(rotation.result())
+                        async with SessionLocal() as db:
+                            self.assertEqual(await db.scalar(
+                                select(func.count()).select_from(RefreshToken).where(RefreshToken.revoked_at.is_(None))
+                            ), 0)
+                        login = await client.post("/auth/login", json={"email": email, "password": "new-password2"})
+                        self.assertEqual(login.status_code, 200)
+                        # Replaying the revoked token must not end the owner's new session.
+                        self.assertIsNone(await self._refresh(stolen))
+                        self.assertIsNotNone(await self._refresh(login.cookies.get(settings.refresh_cookie_name)))
 
     async def test_expired_oauth_states_are_pruned_while_valid_states_succeed(self):
         enabled_settings = Settings(**{**oauth.settings.__dict__, "oauth_enabled": True})

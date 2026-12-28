@@ -8,7 +8,6 @@ from src.core.email import EmailDeliveryError
 from src.core.exceptions import AppError
 from src.db.database import get_db
 from src.modules.auth.dependencies import get_user_repository
-from src.modules.auth.security.password import hash_password_async
 from src.modules.auth.security.tokens import get_current_user
 from src.modules.auth.service import AuthService
 from src.modules.users import service as user_service
@@ -189,18 +188,7 @@ async def confirm_password_reset(
     db: AsyncSession = Depends(get_db),
     users: UserRepository = Depends(get_user_repository),
 ):
-    auth = get_auth_service(db, users)
-    user = await auth.consume_one_time_token(payload.token, TokenPurpose.PASSWORD_RESET)
-    if not user:
-        raise AppError(
-            "Reset token is invalid or expired.",
-            code="INVALID_RESET_TOKEN",
-            status_code=400,
-        )
-
-    user.password_hash = await hash_password_async(payload.new_password)
-    await users.save(user)
-    await auth.revoke_all(user.id)
+    await user_service.confirm_password_reset(payload, db, users)
     return Response(status_code=204)
 
 
