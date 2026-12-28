@@ -276,6 +276,11 @@ function bindOAuth() {
   }));
 }
 
+/** Removes the extra height of a page that was loading, once its data is drawn: before, the page would move. */
+function finishLoading() {
+  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector("[data-loading]")?.removeAttribute("data-loading")));
+}
+
 async function bindProtectedPage() {
   if (!("protected" in document.body.dataset)) return;
   try {
@@ -291,6 +296,7 @@ async function bindProtectedPage() {
     document.querySelectorAll<HTMLElement>("[data-if-unverified]").forEach((node) => { node.hidden = session.user.emailVerified; });
     document.querySelector<HTMLElement>("[data-protected-content]")?.removeAttribute("hidden");
     const billingPage = document.querySelector("[data-billing]");
+    if (!billingPage && !document.querySelector("[data-admin-page]")) finishLoading();
     if (!loadBilling || !billingPage) try { await bootstrapWorkspace(request, session.accessToken, Boolean(loadBilling)); } catch (error) {
       if (error instanceof ApiError && error.status === 401) throw error;
       setStatus(document.querySelector("[data-workspace-status]"), error instanceof Error ? error.message : "No se ha podido preparar tu espacio de trabajo.", true);
@@ -298,11 +304,12 @@ async function bindProtectedPage() {
     await initializeAdmin((path, signal) => request(`${baseUrl ? "/admin" : "/api/admin"}/${path}`, { token: accessToken, signal, cache: "no-store" }));
     if (loadBilling && billingPage) {
       billing = await loadBilling();
-      void billing.bindBilling();
+      await billing.bindBilling();
     }
+    finishLoading();
   } catch (error) {
     clearAdminSession();
-    if (document.querySelector('[data-admin-page]') && error instanceof ApiError && [0, 404].includes(error.status)) adminUnavailable();
+    if (document.querySelector('[data-admin-page]') && error instanceof ApiError && [0, 404].includes(error.status)) { adminUnavailable(); finishLoading(); }
     else window.location.replace(`/login/?next=${encodeURIComponent(location.pathname + location.search)}`);
   }
 }
@@ -345,6 +352,7 @@ if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded
   const next = safeNext(new URLSearchParams(location.search).get("next"));
   if (next) document.querySelectorAll<HTMLAnchorElement>('a[href="/login/"], a[href="/register/"]').forEach((link) => { link.href += "?next=" + encodeURIComponent(next); });
   if (document.querySelector('[data-auth-form="login"]') && new URLSearchParams(location.search).has("passwordChanged")) setStatus(document.querySelector('[data-auth-form="login"] [data-form-status]'), "Contraseña actualizada. Inicia sesión con la nueva contraseña.");
+  if ("checkingSession" in document.documentElement.dataset) void restoreSession().then(() => window.location.replace(next ?? "/app/")).catch(() => { delete document.documentElement.dataset.checkingSession; });
   document.querySelectorAll<HTMLElement>("[data-mobile-menu-button]").forEach((button) => button.addEventListener("click", toggleMobileMenu));
   document.querySelectorAll<HTMLButtonElement>("[data-logout]").forEach((button) => button.addEventListener("click", async () => { try { await request("/auth/logout", { method: "POST" }); } finally { clearClientSession(); resetAnalyticsUser(); window.location.assign("/login/"); } }));
   document.querySelectorAll<HTMLButtonElement>("[data-resend-verification]").forEach((button) => button.addEventListener("click", async () => { const status = document.querySelector("[data-account-status]"); button.disabled = true; button.textContent = "Enviando…"; try { if (!accessToken) throw new Error("La sesión ha caducado. Inicia sesión de nuevo."); await request("/auth/email/resend", { method: "POST", token: accessToken }); setStatus(status, "Hemos enviado un nuevo enlace de verificación."); } catch (cause) { setStatus(status, cause instanceof Error ? cause.message : "No se ha podido reenviar el enlace.", true); } finally { button.disabled = false; button.textContent = "Reenviar verificación"; } }));

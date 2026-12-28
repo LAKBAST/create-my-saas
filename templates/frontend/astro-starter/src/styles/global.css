@@ -50,7 +50,8 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+/* The space of the scrollbar is always kept: pages do not shift sideways between a short one and a long one. */
+html { -webkit-text-size-adjust: 100%; scrollbar-gutter: stable; }
 body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -129,6 +130,9 @@ code { font-family: var(--mono); font-size: .92em; }
 /* Sign-in, registration and recovery cards. */
 .auth-page { min-height: 100vh; display: grid; place-items: center; padding: 32px 16px; background: radial-gradient(900px 480px at 50% -10%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%), var(--canvas); }
 .auth-card { width: min(100%, 420px); padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+/* Sign-in page of someone who seems to have a session, while it is checked. */
+[data-checking-session] .auth-card { display: none; }
+[data-checking-session] .auth-page::before { content: "Comprobando tu sesión…"; color: var(--muted); font-size: 14px; }
 .auth-card .brand-mark { width: 30px; height: 30px; font-size: 15px; }
 .auth-card h1 { margin: 28px 0 6px; font-size: 22px; line-height: 1.25; letter-spacing: -.4px; }
 .auth-card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
@@ -180,6 +184,14 @@ code { font-family: var(--mono); font-size: .92em; }
 .session { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12.5px; }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
 .app-content { flex: 1; width: 100%; max-width: 1120px; margin: 0 auto; padding: 32px 32px 56px; }
+/* Outline of what is still loading. It follows the content already drawn and stays in view while scrolling. */
+.app-content[data-loading]::after {
+  content: ""; position: sticky; top: 88px; display: block; height: 128px; margin-top: 20px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: linear-gradient(var(--surface-hover) 0 0) 20px 24px / 35% 14px, linear-gradient(var(--surface-hover) 0 0) 20px 56px / 80% 14px, linear-gradient(var(--surface-hover) 0 0) 20px 88px / 60% 14px, var(--surface);
+  background-repeat: no-repeat;
+}
+/* After reloading or going back the page is taller than any section until its data arrives, so the browser can restore the position. */
+[data-restoring] .app-content[data-loading] { min-height: 2000vh; overflow-anchor: none; }
 .backdrop { display: none; }
 
 /* Page building blocks inside the app shell. */
