@@ -95,3 +95,12 @@ See also [product models](./product-models.md) and [the extension contract](./ex
 ## Next.js: public landing page and dashboard at /app
 
 In the new Next.js template, `/` is public and the previous dashboard lives at `/app`. Review links, bookmarks, tests and custom redirects. To keep the previous behaviour, replace `app/page.tsx` with the protected dashboard from `app/app/page.tsx`, adjust its imports to the root directory and change the navigation and the default post-login destination from `/app` to `/`. Keep a copy of your changes before running upgrade and resolve any conflicts manually.
+
+## Next.js: a single frame for the panel
+
+The pages under `app/app`, `app/billing`, `app/settings`, `app/account` and `app/admin` now share one frame, which `app/components/panel.tsx` adds from the root layout, and no longer carry `<ProtectedPage><AppShell>`. `upgrade` applies the change, and your own pages and the Pro modules that wrap themselves keep working untouched.
+
+- If `upgrade` leaves a conflict in one of those pages, keep your content: it works with or without the wrappers.
+- If `app/layout.tsx` or `app/components/app-shell.tsx` have conflicts, resolve them before building: the frame needs both.
+- If one of those folders has a public or full-screen page, without the menu, move it to another folder or remove its folder from the `sections` list in `panel.tsx`. In that case its pages must carry the wrappers.
+- To make your own sections share the frame, add their folder to `sections`.

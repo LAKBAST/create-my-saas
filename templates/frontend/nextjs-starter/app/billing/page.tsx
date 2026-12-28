@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AppShell } from "../components/app-shell";
 import { CreateOrganization } from "../components/create-organization";
 import { Icon } from "../components/icons";
-import { ProtectedPage } from "../components/protected-page";
+import { PanelLoading } from "../components/loading";
 import { useAuth } from "../components/auth-provider";
 import { api, type BillingConfiguration, type BillingSubscription, type Organization, type WorkspaceContext } from "../lib/api";
 import styles from "../product.module.css";
@@ -21,7 +20,6 @@ const statusLabels: Record<string, { label: string; tone: string }> = {
   incomplete: { label: "Incompleta", tone: "badge-warning" },
 };
 
-// Rendered inside ProtectedPage so its effects run only once the session is restored.
 function Billing() {
   const { getAccessToken } = useAuth();
   const mounted = useRef(false);
@@ -111,7 +109,7 @@ function Billing() {
       <dl className={styles.rows}><div><dt>Gestión</dt><dd>Cambia de plan, actualiza el método de pago o descarga facturas.</dd>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => void redirect("portal")} disabled={!configuration?.configured || Boolean(pending)}>{pending === "portal" ? "Abriendo…" : "Gestionar suscripción"}</button></div></dl>
     </section>}
-    {loading && organizationId && <p className={styles.lead}>Cargando facturación…</p>}
+    {loading && <PanelLoading text="Cargando facturación…" />}
     {!loading && configuration?.configured && <>
       <h2 className={styles.sectionTitle}>Planes disponibles</h2>
       <div className={styles.grid}>{configuration.plans.map((plan) => {
@@ -128,4 +126,4 @@ function Billing() {
   </section>;
 }
 
-export default function BillingPage() { const { user } = useAuth(); return <ProtectedPage><AppShell><Billing key={user?.id} /></AppShell></ProtectedPage>; }
+export default function BillingPage() { const { user } = useAuth(); return <Billing key={user?.id} />; }

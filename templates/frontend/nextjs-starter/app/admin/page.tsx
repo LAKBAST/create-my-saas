@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode, type FormEvent } from "react";
-import { AppShell } from "../components/app-shell";
-import { ProtectedPage } from "../components/protected-page";
+import { SectionLoading } from "../components/loading";
 import { useAuth } from "../components/auth-provider";
 import { useAdminAccess } from "../components/admin-access";
 import { ApiError, api, type AdminOverview, type AdminPage, type AdminQuery, type AdminUser, type AdminOrganization, type AdminSubscription } from "../lib/api";
@@ -129,7 +128,7 @@ function Administration() {
   const [section, setSection] = useState("users");
   const revoke = useCallback(() => window.dispatchEvent(new Event("platform-admin-access-revoked")), []);
 
-  if (!access) return <p role="status">Comprobando acceso de administración…</p>;
+  if (!access) return <SectionLoading label="Administración" text="Comprobando acceso de administración…" />;
   if (access.status !== "allowed") return <section className={product.empty}>
     <h1>{access.status === "unsupported" ? "Administración no disponible" : access.status === "error" ? "No se pudo comprobar el acceso" : "Acceso restringido"}</h1>
     <p>{access.status === "unsupported" ? "Este backend no ofrece el panel de administración global." : access.status === "error" ? access.message : "Necesitas una cuenta verificada con un permiso de administración global. Ser administrador de una organización no concede este acceso."}</p>
@@ -149,9 +148,4 @@ function Administration() {
   </div>;
 }
 
-function AdminContent() {
-  const { user } = useAuth();
-  return <AppShell><Administration key={user?.id} /></AppShell>;
-}
-
-export default function AdminPage() { return <ProtectedPage><AdminContent /></ProtectedPage>; }
+export default function AdminPage() { const { user } = useAuth(); return <Administration key={user?.id} />; }

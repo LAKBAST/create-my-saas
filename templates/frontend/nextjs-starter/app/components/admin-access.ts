@@ -6,7 +6,8 @@ import { useAuth } from "./auth-provider";
 
 type Access = { userId: string; retry: number; status: "allowed" | "denied" | "unsupported" | "error"; message?: string; resources?: AdminResource[] };
 
-export function useAdminAccess(retry = 0) {
+/** Asked again on each ``retry``, which hides the last answer, and when ``place`` changes, which keeps it meanwhile. */
+export function useAdminAccess(retry = 0, place?: string) {
   const { user, status, getAccessToken } = useAuth();
   const [access, setAccess] = useState<Access | null>(null);
   const userId = status === "authenticated" ? user?.id : undefined;
@@ -26,7 +27,7 @@ export function useAdminAccess(retry = 0) {
     const revoke = () => { controller.abort(); setAccess({ userId, retry, status: "denied" }); };
     window.addEventListener("platform-admin-access-revoked", revoke);
     return () => { controller.abort(); window.removeEventListener("platform-admin-access-revoked", revoke); };
-  }, [userId, getAccessToken, retry]);
+  }, [userId, getAccessToken, retry, place]);
 
   return access && access.userId === userId && access.retry === retry ? access : null;
 }

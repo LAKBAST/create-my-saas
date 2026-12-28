@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 process.env.WORKSPACE_TEST_UPSTREAM_PORT = '3238';
 export default defineConfig({
-  testDir: './test', testMatch: 'workspaces.spec.mjs', outputDir: '../../../test-results/workspaces-nextjs',
+  testDir: './test', testMatch: '*.spec.mjs', outputDir: '../../../test-results/workspaces-nextjs',
   workers: 1, timeout: 60000, expect: { timeout: 20000 },
   use: { baseURL: 'http://127.0.0.1:3237', browserName: 'chromium', headless: true },
   webServer: {

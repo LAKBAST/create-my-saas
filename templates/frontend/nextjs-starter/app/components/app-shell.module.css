@@ -12,7 +12,7 @@
 .sidebar nav a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .sidebar nav a.active svg { color: var(--accent); }
 
-.user { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 12px 6px 0; border-top: 1px solid var(--line); }
+.user { min-height: 45px; margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 12px 6px 0; border-top: 1px solid var(--line); }
 .user div { display: grid; min-width: 0; flex: 1; }
 .user strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .user small { overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }

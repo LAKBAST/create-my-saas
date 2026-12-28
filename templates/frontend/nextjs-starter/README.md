@@ -90,6 +90,28 @@ No se calculan ingresos, MRR ni actividad de producto a partir de esos totales.
 
 PostHog está incluido pero permanece inactivo hasta configurar `NEXT_PUBLIC_POSTHOG_KEY` y `NEXT_PUBLIC_POSTHOG_HOST` con la clave pública y el endpoint de ingestión del proyecto. La primera visita muestra un consentimiento explícito; hasta aceptarlo no se inicializa la captura. La integración desactiva autocapture y session replay, registra páginas, `signup_requested` y `user_signed_in`, e identifica al usuario con su ID interno estable, nunca con su email o nombre. Al cerrar sesión restablece esa identidad. Para añadir eventos de producto usa `captureAnalyticsEvent` desde `app/components/posthog-provider.tsx`; los pagos y otros eventos críticos deben enviarse después desde el backend.
 
+## Panel común
+
+Las secciones del panel comparten un solo marco (menú, cabecera y comprobación
+de la sesión), que no se vuelve a montar al pasar de una a otra. Lo pone
+`app/components/panel.tsx` desde el layout raíz para las carpetas de `app/` que
+aparecen en su lista `sections`, con todas las páginas que cuelgan de ellas. Esas
+páginas solo dibujan su contenido, sin `ProtectedPage` ni `AppShell`.
+
+Para añadir una sección, crea `app/<carpeta>/page.tsx`, añade la carpeta a
+`sections` y, si quieres que salga en el menú, añádela también a `items` en
+`app/components/app-shell.tsx`.
+
+Una página que se envuelve ella misma en `<ProtectedPage><AppShell>…` sigue
+funcionando. Dentro de una sección de la lista, ese `AppShell` solo dibuja su
+contenido; fuera, monta su propio marco. Si una página necesita una pantalla
+completa sin menú, ponla en una carpeta que no esté en la lista.
+
+Al pulsar un enlace del menú, la sección se marca al momento y, si tarda en
+llegar, se ve su hueco de carga (`app/components/loading.tsx`). Un clic abre la
+sección arriba; al recargar o volver atrás se recupera la posición aunque los
+datos lleguen después (`app/components/scroll-memory.ts`).
+
 ## Extenderla
 
 El dashboard es deliberadamente neutral. Añade las entidades, vistas y navegación propias del producto sin modificar el núcleo de autenticación. Declara cualquier capacidad nueva del template en `template.manifest.json` y valida todos los manifests desde la raíz:
@@ -118,6 +140,8 @@ con `node node_modules/@playwright/test/cli.js test --config templates/frontend/
 El proyecto generado necesita instalar `@playwright/test` para ejecutar estas
 pruebas de forma independiente. Las pruebas usan respuestas controladas y
 comprueban también el proxy HTTP real; la autorización se verifica en el backend.
+`test/panel.spec.mjs` comprueba el marco común, los huecos de carga y la posición
+al recargar y volver atrás.
 
 ## Límites deliberados
 
