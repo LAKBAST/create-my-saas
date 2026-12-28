@@ -2,10 +2,12 @@ name: Docs website
 
 on:
   pull_request:
-    paths: ["website/**", "docs/**", "CONTRIBUTING.md", ".github/workflows/docs.yml"]
+    paths: ["website/**", "docs/**", "CONTRIBUTING.md", ".github/scripts/docs-fix.mjs", ".github/workflows/docs.yml"]
   push:
     branches: [main]
-    paths: ["website/**", "docs/**", "CONTRIBUTING.md", ".github/workflows/docs.yml"]
+    paths: ["website/**", "docs/**", "CONTRIBUTING.md", ".github/scripts/docs-fix.mjs", ".github/workflows/docs.yml"]
+  # publish.yml starts it after creating a tag, and docs-fix.yml after correcting a
+  # published version: what the workflow token pushes triggers nothing.
   workflow_dispatch:
 
 permissions:
@@ -21,6 +23,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          # The website includes the documentation of every released version, from its
+          # tag and its docs-fixes/ branch.
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: 24

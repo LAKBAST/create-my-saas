@@ -62,14 +62,19 @@ fusionar la PR de versión.
    workflow **Release pull request** abre o actualiza la PR `chore: Release vX.Y.Z`
    desde la rama `release/next`. Sube la versión de la CLI y la de cada plantilla o
    extensión modificada, y mueve `[Unreleased]` a su sección del changelog.
-   Los cambios que solo afectan a documentación o pruebas no abren la PR.
+   Los cambios que solo afectan a documentación o pruebas no abren la PR, tampoco al
+   ejecutar el workflow a mano: responde «Nothing to publish». Mientras tanto, la
+   documentación nueva se ve en `/next/` y llega a la raíz de la web con la siguiente
+   versión que tenga cambios en las plantillas, las extensiones o la CLI. Una errata se
+   puede [corregir antes](#corregir-la-documentación-publicada).
 2. Revisa el changelog. Las PR que no escribieron nada en `[Unreleased]` aparecen
    con su título, y la descripción de la PR las señala. Para mejorarlas, edita
    `CHANGELOG.md` en `release/next`; desde ese momento la rama deja de actualizarse
    sola y los cambios posteriores se indican en un comentario.
 3. Fusiona la PR con la CI en verde. **Publish CLI** repite la verificación
    completa, publica `@lakbast/create-my-saas` con la etiqueta `latest` y crea el
-   tag `vX.Y.Z` y la GitHub Release. No hay que subir ningún tag a mano.
+   tag `vX.Y.Z` y la GitHub Release. No hay que subir ningún tag a mano. Al terminar
+   vuelve a publicar la web, que toma del tag la documentación de la versión nueva.
 
 La versión es *minor* si el changelog tiene una sección `### Added` y *patch* en los
 demás casos. Para otra versión, ejecuta **Release pull request** desde la pestaña
@@ -80,10 +85,48 @@ El workflow necesita que en **Settings → Actions → General** esté activada 
 opción **Allow GitHub Actions to create and approve pull requests**.
 
 Si falla la publicación, corrige la causa y relanza los trabajos fallidos: si la
-versión ya está en npm, solo se crean el tag y la GitHub Release.
+versión ya está en npm, no se vuelve a publicar y solo se completa lo que falte: el
+tag, la GitHub Release y el lanzamiento de la web.
+
+Si la versión se ha publicado pero la web no la muestra, ejecuta **Docs website** desde
+la pestaña Actions, en la rama `main`. Solo publica la web, así que se puede repetir.
 
 No reutilices ni muevas tags publicados: npm no permite reemplazar una versión
 existente. Para corregir una release, publica una nueva versión SemVer.
+
+## Corregir la documentación publicada
+
+Una errata de una versión publicada se corrige sin sacar otra:
+
+1. Fusiona en `main` una PR que solo modifique páginas de `docs/`, `CONTRIBUTING.md` o
+   `website/src/content/docs/`. Así la siguiente versión también la lleva.
+2. En la pestaña Actions, ejecuta **Publish docs fix** en `main` con el número de esa PR.
+   Si son varias, sepáralas con espacios en el orden en que se fusionaron, por ejemplo
+   `123 124`. Para corregir una versión anterior, indica también cuál, por ejemplo
+   `1.16`; hace falta una ejecución por versión.
+
+No lances más de dos ejecuciones a la vez: GitHub solo deja una en espera y la
+siguiente la cancela. Si alguna aparece como cancelada, repítela.
+
+El workflow copia el cambio a la rama `docs-fixes/vX.Y.Z` de esa versión y vuelve a
+publicar la web. No toca npm ni los tags. Falla sin cambiar nada si la PR no está
+fusionada, si modifica otros archivos, si añade o quita páginas, si el texto de esa
+versión es distinto y no se puede aplicar o si la web no compila con el cambio, por
+ejemplo porque enlaza a una sección aún sin publicar. También falla mientras se publica
+una versión: repítelo cuando termine.
+
+**Si el cambio no se puede aplicar**, esa parte del texto ya había cambiado en `main`. Si
+fue en otra PR que solo toca páginas y también se puede publicar, ejecuta el workflow con
+las dos. Si no, en la última versión, publica un parche. En una anterior, corrige el texto
+a mano en su rama `docs-fixes/vX.Y.Z` (créala desde el tag si no existe) y ejecuta **Docs
+website** en `main`. Nadie comprueba esa rama antes de subirla: si la web no compila,
+sigue publicada la de antes, pero no se puede publicar nada hasta que la arregles.
+
+**Para deshacer una corrección**, fusiona en `main` la PR que la revierte y ejecuta el
+workflow con el número de esa PR y la misma versión.
+
+Al publicar otro parche, la web usa su tag y la rama del parche anterior ya no hace falta.
+Si lo que sale es otra versión menor, no borres la rama: `/vX.Y/` la sigue usando.
 
 ## Verificación posterior
 

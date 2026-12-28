@@ -1,0 +1,11 @@
+---
+import { docUrl } from '../../data/site';
+import { hasLang, versions } from '../../data/versions';
+
+// /v1.16/ no tiene portada propia: lleva a la introducción de esa versión.
+export const getStaticPaths = () => versions
+	.filter((version) => !version.latest && hasLang(version, 'es'))
+	.map((version) => ({ params: { version: version.prefix.slice(0, -1) }, props: { version } }));
+
+return Astro.redirect(docUrl('es', 'home', Astro.props.version), 301);
+---

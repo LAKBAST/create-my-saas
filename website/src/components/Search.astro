@@ -1,10 +1,13 @@
 ---
 import { url } from '../data/site';
 import { ui, type Lang } from '../data/i18n';
+import type { DocsVersion } from '../data/versions';
 
-interface Props { lang: Lang }
+interface Props { lang: Lang; version: DocsVersion }
 
-const t = ui[Astro.props.lang];
+const { lang, version } = Astro.props;
+const t = ui[lang];
+const placeholder = version.latest ? t.searchPlaceholder : version.id === 'next' ? t.searchNext : t.searchVersion.replace('{version}', version.id);
 const text = { hint: t.searchHint, unavailable: t.searchUnavailable, one: t.searchOne, many: t.searchMany, none: t.searchNone };
 
 // Índice de Pagefind generado al compilar (npm run build); en `astro dev` no existe.
@@ -17,10 +20,10 @@ const pagefind = url('pagefind/pagefind.js');
 	<kbd class="search-open-key">Ctrl K</kbd>
 </button>
 
-<dialog class="search-dialog" data-search data-pagefind={pagefind} data-text={JSON.stringify(text)} aria-label={t.searchSite}>
+<dialog class="search-dialog" data-search data-pagefind={pagefind} data-version={version.id} data-text={JSON.stringify(text)} aria-label={t.searchSite}>
 	<form class="search-form" method="dialog" role="search">
 		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="m20 20-4.2-4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
-		<input type="search" name="q" placeholder={t.searchPlaceholder} autocomplete="off" spellcheck="false" aria-label={t.searchInput} aria-controls="search-results" data-search-input />
+		<input type="search" name="q" placeholder={placeholder} autocomplete="off" spellcheck="false" aria-label={t.searchInput} aria-controls="search-results" data-search-input />
 		<button class="search-close" type="button" data-search-close>Esc</button>
 	</form>
 	<p class="search-status" data-search-status aria-live="polite">{t.searchHint}</p>
@@ -64,7 +67,7 @@ const pagefind = url('pagefind/pagefind.js');
 		if (term.trim().length < 2) { list.replaceChildren(); status.textContent = text.hint; return; }
 		const pagefind = await load();
 		if (!pagefind) { status.textContent = text.unavailable; return; }
-		const found = await pagefind.debouncedSearch(term, {}, 200);
+		const found = await pagefind.debouncedSearch(term, { filters: { version: dialog!.dataset.version } }, 200);
 		if (!found) return;
 		const results = await Promise.all(found.results.slice(0, 8).map((result) => result.data()));
 		status.textContent = results.length ? `${found.results.length} ${found.results.length === 1 ? text.one : text.many}` : `${text.none} «${term.trim()}».`;

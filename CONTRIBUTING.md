@@ -105,8 +105,14 @@ sobre la matriz de proyectos generados.
   una entrada en la sección `[Unreleased]` de [`CHANGELOG.md`](./CHANGELOG.md).
 - La documentación de la web sale de `docs/`. Edita siempre `docs/*.md` y su
   traducción al inglés en `docs/en/*.md`, nunca las copias de
-  `website/src/content/docs/`, que se generan al compilar. La web no compila si
-  falta la traducción de alguna página.
+  `website/.generated/`, que se generan al compilar. La web no compila si falta la
+  traducción de alguna página.
+- La web muestra la documentación de cada versión publicada, tomada de su tag:
+  descarga los tags con `git fetch --tags` antes de compilarla. Tus cambios aparecen
+  en `/next/`, como «Sin publicar», y pasan a la raíz con la siguiente versión. Para
+  corregir una errata de una versión ya publicada, abre un PR que solo cambie páginas
+  de documentación: al fusionarlo, el equipo puede
+  [publicarlo al momento](./docs/releasing.md#corregir-la-documentación-publicada).
 - En tu primer PR, la CI espera a que una persona del equipo la apruebe antes de
   ejecutarse.
 

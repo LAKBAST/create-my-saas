@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import SplitText from './SplitText.astro';
-import { docLinks, docUrl, site } from '../data/site';
+import { docUrl, site } from '../data/site';
 import { lp, type Lang } from '../data/i18n';
 
 interface Props {
@@ -155,7 +155,7 @@ const content = {
 	},
 }[lang];
 
-const quickStart = docUrl(lang, docLinks.quickStart);
+const quickStart = docUrl(lang, 'quickStart');
 const [first, second] = content.title;
 ---
 

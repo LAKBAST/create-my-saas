@@ -1,4 +1,5 @@
 import { lp, type Lang } from './i18n';
+import { latest, pageByKey, type DocsKey, type DocsVersion } from './versions';
 
 export const site = {
 	name: 'create-my-saas',
@@ -10,60 +11,19 @@ export const site = {
 	command: 'npx @lakbast/create-my-saas@latest my-saas --backend nestjs --frontend nextjs',
 };
 
-// Índice de la documentación. Cada página tiene su ruta en español y en inglés:
-// la de un Markdown en src/content/docs y en src/content/docs/en. El título se
-// toma de la propia página.
-type Page = Record<Lang, string>;
-const reference = (slug: string): Page => ({ es: `referencia/${slug}`, en: `reference/${slug}` });
-
-export const docsNav: Array<{ label: Record<Lang, string>; items: Page[] }> = [
-	{
-		label: { es: 'Empezar', en: 'Get started' },
-		items: [
-			{ es: 'empezar/introduccion', en: 'getting-started/introduction' },
-			{ es: 'empezar/instalacion', en: 'getting-started/installation' },
-			{ es: 'empezar/quick-start', en: 'getting-started/quick-start' },
-		],
-	},
-	{
-		label: { es: 'Guías', en: 'Guides' },
-		items: [
-			{ es: 'guias/plantillas', en: 'guides/templates' },
-			reference('product-models'),
-			reference('admin-dashboard'),
-			reference('upgrading'),
-			reference('deployment'),
-			reference('troubleshooting'),
-		],
-	},
-	{
-		label: { es: 'Referencia', en: 'Reference' },
-		items: [
-			reference('cli-usage'),
-			reference('api-contract'),
-			reference('template-manifests'),
-			reference('extension-manifests'),
-			reference('template-parity'),
-		],
-	},
-	{
-		label: { es: 'Contribuir', en: 'Contributing' },
-		items: [reference('contributing'), reference('development'), reference('project')],
-	},
-	{ label: { es: 'Mantenimiento', en: 'Maintenance' }, items: [reference('releasing')] },
-];
-
-/** Páginas de documentación enlazadas desde la cabecera y el pie. */
-export const docLinks = {
-	home: docsNav[0].items[0],
-	quickStart: docsNav[0].items[2],
-	templates: docsNav[1].items[0],
-	cli: reference('cli-usage'),
-	contributing: reference('contributing'),
-};
-
 /** Ruta con el prefijo de despliegue (BASE_PATH). */
 export const url = (path = '') => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${path.replace(/^\//, '')}`;
 
-/** URL de una página de la documentación en un idioma. */
-export const docUrl = (lang: Lang, page: Page) => url(lp(lang, `${page[lang]}/`));
+/** Ruta de una página en una versión, sin el prefijo de despliegue: en/v1.17/guides/templates/. */
+export const docPath = (lang: Lang, path: string, version: DocsVersion = latest) => lp(lang, `${version.prefix}${path}/`);
+
+/**
+ * URL de una de las páginas marcadas con "key" en docs-nav.json, las que enlaza el
+ * resto de la web. Cada versión tiene su ruta; si no la tiene, la de la última.
+ */
+export function docUrl(lang: Lang, key: DocsKey, version: DocsVersion = latest): string {
+	const path = pageByKey(version, key)?.[lang];
+	if (path) return url(docPath(lang, path, version));
+	if (version === latest) throw new Error(`La versión ${latest.id} no tiene ninguna página "${key}" (${lang}) en su índice`);
+	return docUrl(lang, key);
+}

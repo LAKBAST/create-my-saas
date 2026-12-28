@@ -1,0 +1,71 @@
+---
+import { docPath, url } from '../data/site';
+import { htmlLang, ui, type Lang } from '../data/i18n';
+import { switchTarget, versions, type DocsPage, type DocsVersion } from '../data/versions';
+
+interface Props { lang: Lang; version: DocsVersion; page: DocsPage; class?: string }
+
+const { lang, version, page, class: className } = Astro.props;
+const t = ui[lang];
+const name = (item: DocsVersion) => (item.id === 'next' ? t.versionNext : item.id);
+const options = versions.map((item) => {
+	const target = switchTarget(item, page, lang);
+	return {
+		name: name(item),
+		href: url(docPath(target.lang, target.path, item)),
+		current: item === version,
+		hreflang: target.lang === lang ? undefined : htmlLang[target.lang],
+		note: [item.latest && t.versionLatest, target.lang !== lang && t.versionOtherLang].filter(Boolean).join(' · '),
+	};
+});
+---
+
+{/* Enlaces dentro de <details>: funciona igual sin JavaScript. */}
+<details class:list={['version-switch', className]} data-version-switch>
+	<summary>
+		<span class="version-switch-label">{t.version}</span>
+		<span class="version-switch-value">{name(version)}</span>
+		{version.latest && <span class="version-switch-note">{t.versionLatest}</span>}
+		<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+	</summary>
+	<ul>
+		{options.map((option) => (
+			<li>
+				<a href={option.href} hreflang={option.hreflang} aria-current={option.current ? 'true' : undefined}>
+					<span>{option.name}</span>
+					{option.note && <span class="version-switch-note">{option.note}</span>}
+				</a>
+			</li>
+		))}
+	</ul>
+</details>
+
+<script>
+	const switches = [...document.querySelectorAll<HTMLDetailsElement>('[data-version-switch]')];
+
+	document.addEventListener('click', (event) => {
+		for (const item of switches) if (item.open && !item.contains(event.target as Node)) item.open = false;
+	});
+	for (const item of switches) {
+		const summary = item.querySelector('summary')!;
+		const links = [...item.querySelectorAll('a')];
+		// Al salir con el tabulador se cierra, como un desplegable nativo.
+		item.addEventListener('focusout', (event) => {
+			if (event.relatedTarget && !item.contains(event.relatedTarget as Node)) item.open = false;
+		});
+		item.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape' && item.open) {
+				item.open = false;
+				summary.focus();
+				return;
+			}
+			const index = links.indexOf(document.activeElement as HTMLAnchorElement);
+			const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: links.length - 1 }[event.key];
+			if (next === undefined || (!item.open && event.key !== 'ArrowDown')) return;
+			event.preventDefault();
+			item.open = true;
+			if (next < 0) summary.focus();
+			else links[Math.min(next, links.length - 1)].focus();
+		});
+	}
+</script>

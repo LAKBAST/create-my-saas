@@ -1,6 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
-import { docLinks, docUrl, url } from '../data/site';
+import { docUrl, url } from '../data/site';
 
 // GitHub Pages sirve este único 404.html para cualquier ruta, así que la versión
 // en inglés se muestra en el navegador cuando la ruta empieza por /en/.
@@ -15,7 +15,7 @@ const en = url('en/');
 			<div class="hero-side">
 				<p class="lead">Puede que la hayamos movido al reorganizar la documentación.</p>
 				<div class="hero-actions">
-					<a class="button" href={docUrl('es', docLinks.home)}>Ir a la documentación <span aria-hidden="true">→</span></a>
+					<a class="button" href={docUrl('es', 'home')}>Ir a la documentación <span aria-hidden="true">→</span></a>
 					<a class="arrow-link" href={url()}>Inicio <span aria-hidden="true">→</span></a>
 				</div>
 			</div>
@@ -28,7 +28,7 @@ const en = url('en/');
 			<div class="hero-side">
 				<p class="lead">We may have moved it while reorganizing the docs.</p>
 				<div class="hero-actions">
-					<a class="button" href={docUrl('en', docLinks.home)}>Go to the docs <span aria-hidden="true">→</span></a>
+					<a class="button" href={docUrl('en', 'home')}>Go to the docs <span aria-hidden="true">→</span></a>
 					<a class="arrow-link" href={en}>Home <span aria-hidden="true">→</span></a>
 				</div>
 			</div>
