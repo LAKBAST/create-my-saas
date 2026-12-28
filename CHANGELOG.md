@@ -7,6 +7,8 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
 
 ## [Unreleased]
 
+## [1.17.4] - 2026-12-28
+
 ### Security
 
 - FastAPI, NestJS y Fastify: restablecer la contraseña gasta el enlace, guarda la
@@ -45,6 +47,10 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
   migración `20261228_0011` (FastAPI) o ejecuta `pnpm db:migrate` (Fastify, migración
   `0005_session_rotation`). Los tokens anulados antes de migrar conservan el
   comportamiento anterior hasta que caducan.
+
+### Changed
+
+- Plantillas y extensiones: FastAPI 0.2.7, Fastify 0.1.4, NestJS 0.2.6, Astro 0.3.2, Next.js 0.2.3, React Router 0.2.3.
 
 ## [1.17.3] - 2026-12-28
 
@@ -759,7 +765,8 @@ Primera versión estable pública de Community.
 - Validación de manifiestos y pruebas de generación para las combinaciones de
   plantillas y extensiones compatibles.
 
-[Unreleased]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.3...HEAD
+[Unreleased]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.4...HEAD
+[1.17.4]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.3...v1.17.4
 [1.17.3]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.2...v1.17.3
 [1.17.2]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.1...v1.17.2
 [1.17.1]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.0...v1.17.1
