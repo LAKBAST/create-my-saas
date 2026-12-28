@@ -7,6 +7,27 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
 
 ## [Unreleased]
 
+### Security
+
+- FastAPI, NestJS y Fastify: restablecer la contraseña gasta el enlace, guarda la
+  contraseña nueva y cierra las sesiones en una sola transacción, con la cuenta
+  bloqueada. Antes, una sesión robada que se renovaba justo entre guardar la
+  contraseña y cerrar las sesiones seguía abierta.
+- Fastify: al detectar que se reutiliza un token de sesión ya renovado, espera a
+  las renovaciones en curso antes de cerrar las sesiones. Antes, la sesión de una
+  renovación simultánea podía quedar abierta.
+
+### Fixed
+
+- FastAPI y Fastify: usar un token de sesión anulado, por ejemplo al enlazar OAuth,
+  restablecer la contraseña o cerrar sesión, ya no cierra las sesiones nuevas de la
+  persona titular. Solo las cierra un token que ya se había renovado, como en NestJS.
+  En Fastify, el token anulado responde `INVALID_REFRESH_TOKEN` en lugar de
+  `REFRESH_TOKEN_REUSED`. Al actualizar un proyecto, aplica antes de desplegar la
+  migración `20261228_0011` (FastAPI) o ejecuta `pnpm db:migrate` (Fastify, migración
+  `0005_session_rotation`). Los tokens anulados antes de migrar conservan el
+  comportamiento anterior hasta que caducan.
+
 ## [1.17.3] - 2026-12-28
 
 ### Security

@@ -25,7 +25,14 @@ class InMemorySessions implements SessionRepository {
   }
   async findUserByEmail(email: string) { return [...this.users.values()].find((user) => user.email === email); }
   async findUserById(id: string) { return this.users.get(id); }
-  async updateUserPassword(userId: string, passwordHash: string) { const user = this.users.get(userId); if (user) user.passwordHash = passwordHash; }
+  async resetUserPassword(input: { tokenHash: string; passwordHash: string }) {
+    const token = await this.consumeOneTimeToken(input.tokenHash, 'password_reset');
+    const user = token && this.users.get(token.userId);
+    if (!user?.isActive) return false;
+    user.passwordHash = input.passwordHash;
+    await this.revokeSessionsForUser(user.id);
+    return true;
+  }
   async changeUserPassword(input: { userId: string; expectedPasswordHash: string; passwordHash: string }) {
     const user = this.users.get(input.userId);
     if (!user?.isActive || user.passwordHash !== input.expectedPasswordHash) return false;
@@ -70,8 +77,9 @@ class InMemorySessions implements SessionRepository {
     const next: StoredSession = {
       id: randomUUID(), userId: previous.userId, accessTokenHash: input.accessTokenHash,
       refreshTokenHash: input.refreshTokenHash, accessExpiresAt: input.accessExpiresAt,
-      refreshExpiresAt: input.refreshExpiresAt, revokedAt: null,
+      refreshExpiresAt: input.refreshExpiresAt, revokedAt: null, replacedById: null,
     };
+    previous.replacedById = next.id;
     this.sessions.set(next.id, next);
     return next;
   }
@@ -367,7 +375,7 @@ test('browser session contract returns an in-memory access token but never a ref
     assert.equal(replay.json().error.code, 'REFRESH_TOKEN_REUSED');
     const next = await app.inject({ method: 'POST', url: '/auth/refresh', headers: { cookie: `${cookie(refreshed, 'refresh_token')}; ${csrf}`, 'x-csrf-token': csrf.split('=', 2)[1] } });
     assert.equal(next.statusCode, 401);
-    assert.equal(next.json().error.code, 'REFRESH_TOKEN_REUSED');
+    assert.equal(next.json().error.code, 'INVALID_REFRESH_TOKEN');
   } finally {
     await app.close();
   }

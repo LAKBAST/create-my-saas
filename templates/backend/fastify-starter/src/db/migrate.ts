@@ -71,6 +71,13 @@ const migration = `
     user_id uuid primary key references users(id) on delete cascade,
     created_at timestamptz not null default now()
   );
+
+  alter table browser_sessions add column if not exists replaced_by_id uuid null;
+  -- Nothing recorded why earlier sessions were revoked. Point them to themselves,
+  -- once, so replaying one still ends every session, as it did before this column.
+  update browser_sessions set replaced_by_id = id
+    where revoked_at is not null and replaced_by_id is null
+    and not exists (select 1 from schema_migrations where id = '0005_session_rotation');
 `;
 
 const config = loadConfig();
@@ -89,8 +96,9 @@ try {
       insert into schema_migrations (id) values ('0003_oauth_accounts') on conflict (id) do nothing
     `;
     await transaction`insert into schema_migrations (id) values ('0004_platform_admins') on conflict (id) do nothing`;
+    await transaction`insert into schema_migrations (id) values ('0005_session_rotation') on conflict (id) do nothing`;
   });
-  console.log('Database migrations through 0004_platform_admins are applied.');
+  console.log('Database migrations through 0005_session_rotation are applied.');
 } finally {
   await sql.end();
 }

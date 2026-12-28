@@ -59,10 +59,6 @@ export class UsersService {
     return this.users.save(user);
   }
 
-  async updatePassword(user: User, passwordHash: string): Promise<void> {
-    await this.users.update(user.id, { passwordHash });
-  }
-
   async deactivate(user: User): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
       const userQuery = manager.getRepository(User).createQueryBuilder('user').where('user.id = :userId', { userId: user.id });

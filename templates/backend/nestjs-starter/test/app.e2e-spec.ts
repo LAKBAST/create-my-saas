@@ -646,6 +646,80 @@ describe('AppController (e2e)', () => {
     await expect(auth.refresh((await linking).refreshToken)).resolves.toHaveProperty('refreshToken');
   }, 15_000);
 
+  (process.env.POSTGRES_INTEGRATION_TESTS === '1' ? it : it.skip).each([
+    '/auth/password/reset/confirm', '/users/password-reset/confirm',
+  ])('revokes a session refreshed while a password reset runs (%s)', async (endpoint) => {
+    app.get(ConfigService).set('RATE_LIMIT_ENABLED', false);
+    const auth = app.get(AuthService);
+    const database = app.get(DataSource);
+    const http = app.getHttpServer();
+    const credentials = { email: 'reset-race@example.com', password: 'password123', name: 'Race' };
+    await auth.register(credentials);
+    const stolen = await auth.login(credentials);
+    await auth.requestPasswordReset(credentials.email);
+    const token = tokenFrom(deliveries.at(-1)?.text);
+    const gate = () => {
+      let open!: () => void;
+      const opened = new Promise<void>((resolve) => { open = resolve; });
+      return { open, opened };
+    };
+    const [saved, revoke, release] = [gate(), gate(), gate()];
+    const reached = new Set<string>();
+    const waitFor = async (step: string) => {
+      const deadline = Date.now() + 5000;
+      while (!reached.has(step)) {
+        const rows: unknown[] = await database.query(`SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+        if (rows.length) break;
+        if (Date.now() > deadline) throw new Error(`Neither ${step} nor a lock wait happened.`);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    };
+    // Hold the reset once the new password is written, before it revokes sessions.
+    const internals = auth as unknown as { revokeUserSessions: (...args: unknown[]) => Promise<unknown> };
+    const revokeUserSessions = internals.revokeUserSessions.bind(auth);
+    const revokeSpy = jest.spyOn(internals, 'revokeUserSessions').mockImplementation(async (...args) => {
+      saved.open();
+      await revoke.opened;
+      return revokeUserSessions(...args);
+    });
+    const reset = request(http).post(endpoint).send({ token, newPassword: 'new-password2' })
+      .then((response) => { reached.add('reset'); return response; });
+    let rotation: ReturnType<AuthService['refresh']> | undefined;
+    let runnerSpy: { mockRestore: () => void } | undefined;
+    try {
+      await Promise.race([saved.opened, reset.then(() => { throw new Error('The reset did not pause.'); })]);
+      const runner = database.createQueryRunner();
+      const commit = runner.commitTransaction.bind(runner);
+      jest.spyOn(runner, 'commitTransaction').mockImplementation(async () => {
+        reached.add('rotation');
+        await release.opened;
+        await commit();
+      });
+      runnerSpy = jest.spyOn(database, 'createQueryRunner').mockReturnValueOnce(runner);
+      rotation = auth.refresh(stolen.refreshToken);
+      runnerSpy.mockRestore();
+      // Either the refresh waits for the reset, or it is about to commit a
+      // session the reset cannot see.
+      await waitFor('rotation');
+      revoke.open();
+      await waitFor('reset');
+    } finally {
+      revoke.open();
+      release.open();
+      await Promise.allSettled([reset, rotation]);
+      revokeSpy.mockRestore();
+    }
+
+    expect((await reset).status).toBe(204);
+    await expect(rotation).rejects.toMatchObject({ statusCode: 401, code: 'INVALID_REFRESH_TOKEN' });
+    expect(await database.query('SELECT id FROM refresh_sessions WHERE revoked_at IS NULL')).toEqual([]);
+    const owner = await auth.login({ ...credentials, password: 'new-password2' });
+    // Replaying the revoked token must not end the owner's new session.
+    await expect(auth.refresh(stolen.refreshToken)).rejects.toMatchObject({ statusCode: 401 });
+    await expect(auth.refresh(owner.refreshToken)).resolves.toHaveProperty('refreshToken');
+  }, 15_000);
+
   it('persists an S256 PKCE state in PostgreSQL and permits exactly one OAuth callback', async () => {
     const config = app.get(ConfigService);
     config.set('OAUTH_ENABLED', true);

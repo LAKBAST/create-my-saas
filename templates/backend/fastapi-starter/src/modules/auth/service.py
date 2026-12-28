@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from uuid6 import uuid7
 
 from src.core.config import settings
 from src.core.email import send_secure_email
@@ -186,6 +187,7 @@ class AuthService:
     def _new_session(self, user: User) -> tuple[str, RefreshToken]:
         raw_token = opaque_token()
         refresh_token = RefreshToken(
+            id=uuid7(),
             user_id=user.id,
             jti=opaque_token()[:48],
             token_hash=token_hash(raw_token),
@@ -228,6 +230,7 @@ class AuthService:
         # The conditional update is the single-use claim. Only its winner issues
         # a new token.
         now = utc_now()
+        next_raw_token, next_refresh_token = self._new_session(user)
         result = await self.db.execute(
             update(RefreshToken)
             .where(
@@ -235,7 +238,7 @@ class AuthService:
                 RefreshToken.revoked_at.is_(None),
                 RefreshToken.expires_at > now,
             )
-            .values(revoked_at=now)
+            .values(revoked_at=now, replaced_by_id=next_refresh_token.id)
             .returning(RefreshToken.user_id)
         )
         claimed_user_id = result.scalar_one_or_none()
@@ -243,7 +246,6 @@ class AuthService:
             await self._handle_unclaimable_refresh_token(token_digest, now)
             return None
 
-        next_raw_token, next_refresh_token = self._new_session(user)
         self.db.add(next_refresh_token)
         await self.db.commit()
         return self._session_response(user), next_raw_token
@@ -253,11 +255,13 @@ class AuthService:
             select(RefreshToken).where(RefreshToken.token_hash == token_digest)
         )
         token = result.scalar_one_or_none()
-        if not token:
+        # OAuth, a new password or logout also revoke tokens. Presenting one of
+        # those proves no theft and must not end the owner's newer sessions.
+        if not token or not token.replaced_by_id:
+            await self.db.commit()
             return
 
-        # A known token that cannot be claimed is a replay or expired credential.
-        # Revoke every active session belonging to that user.
+        # A rotated token coming back means it was copied: end every session.
         await self.db.execute(
             update(RefreshToken)
             .where(
@@ -327,6 +331,7 @@ class AuthService:
         raw_token: str,
         purpose: TokenPurpose,
     ) -> User | None:
+        """Claim the token without committing: the caller commits it with its effect."""
         now = utc_now()
         result = await self.db.execute(
             update(OneTimeToken)
@@ -343,6 +348,4 @@ class AuthService:
         if not user_id:
             return None
 
-        user = await self.users.get_user_by_id(user_id)
-        await self.db.commit()
-        return user
+        return await self.users.get_user_by_id(user_id)

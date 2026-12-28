@@ -50,9 +50,11 @@ export class AuthService {
     if (!previousToken) throw this.invalidRefreshToken();
     const previous = await this.repository.findSessionByRefreshHash(tokenHash(previousToken));
     if (!previous) throw this.invalidRefreshToken();
-    // A rotated (revoked) refresh token coming back means it was copied: end every session.
-    if (previous.revokedAt) throw await this.refreshTokenReused(previous.userId);
-    if (previous.refreshExpiresAt <= new Date()) throw this.invalidRefreshToken();
+    // A rotated refresh token coming back means it was copied: end every session.
+    if (previous.replacedById) throw await this.refreshTokenReused(previous.userId);
+    // OAuth, a new password or logout also revoke tokens. Presenting one of
+    // those proves no theft and must not end the owner's newer sessions.
+    if (previous.revokedAt || previous.refreshExpiresAt <= new Date()) throw this.invalidRefreshToken();
     const user = await this.repository.findUserById(previous.userId);
     if (!user || !user.isActive) throw this.invalidRefreshToken();
     const accessToken = opaqueToken();
@@ -64,7 +66,11 @@ export class AuthService {
       accessExpiresAt: new Date(Date.now() + this.accessMaxAge * 1_000),
       refreshExpiresAt: new Date(Date.now() + this.refreshMaxAge * 1_000),
     });
-    if (!rotated) throw await this.refreshTokenReused(user.id);
+    if (!rotated) {
+      // Something else ended this session first: check whether it was a rotation.
+      const current = await this.repository.findSessionByRefreshHash(previous.refreshTokenHash);
+      throw current?.replacedById ? await this.refreshTokenReused(user.id) : this.invalidRefreshToken();
+    }
     return { user, accessToken, refreshToken };
   }
 
@@ -112,11 +118,11 @@ export class AuthService {
   }
 
   async confirmPasswordReset(rawToken: string, newPassword: string): Promise<void> {
-    const record = await this.repository.consumeOneTimeToken(tokenHash(rawToken), 'password_reset');
-    const user = record && await this.repository.findUserById(record.userId);
-    if (!user?.isActive) throw new AppError(400, 'INVALID_RESET_TOKEN', 'Reset token is invalid or expired.');
-    await this.repository.updateUserPassword(user.id, await argon2.hash(newPassword, { type: argon2.argon2id }));
-    await this.repository.revokeSessionsForUser(user.id);
+    // Argon2 runs before the transaction, so no lock waits for it.
+    const passwordHash = await argon2.hash(newPassword, { type: argon2.argon2id });
+    if (!(await this.repository.resetUserPassword({ tokenHash: tokenHash(rawToken), passwordHash }))) {
+      throw new AppError(400, 'INVALID_RESET_TOKEN', 'Reset token is invalid or expired.');
+    }
   }
 
   async verifyEmail(rawToken: string): Promise<void> {
@@ -192,6 +198,7 @@ export class AuthService {
       accessExpiresAt: new Date(Date.now() + this.accessMaxAge * 1_000),
       refreshExpiresAt: new Date(Date.now() + this.refreshMaxAge * 1_000),
       revokedAt: null,
+      replacedById: null,
     };
     if (!(await this.repository.createSession(session, expectedPasswordHash))) {
       throw new AppError(401, 'INVALID_CREDENTIALS', 'The email or password is incorrect.');

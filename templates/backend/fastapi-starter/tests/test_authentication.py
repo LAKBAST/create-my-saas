@@ -108,6 +108,7 @@ class OAuthIdentitySession:
                     token.user_id == user_id if user_id else token.token_hash == digest
                 ):
                     token.revoked_at = params["revoked_at"]
+                    token.replaced_by_id = params.get("replaced_by_id")
                     claimed = token.user_id
             return SimpleNamespace(scalar_one_or_none=lambda: claimed)
         provider = next((value for key, value in params.items() if "provider" in key), None)

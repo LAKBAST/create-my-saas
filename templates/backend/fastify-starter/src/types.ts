@@ -17,6 +17,8 @@ export type StoredSession = {
   accessExpiresAt: Date;
   refreshExpiresAt: Date;
   revokedAt: Date | null;
+  /** Only set by rotation: tells a replayed token from one that was just revoked. */
+  replacedById: string | null;
 };
 
 export type OneTimeTokenKind = 'password_reset' | 'email_verification';
@@ -52,7 +54,8 @@ export interface SessionRepository {
   createUser(input: { email: string; name: string; passwordHash: string | null; emailVerified?: boolean }): Promise<StoredUser>;
   findUserByEmail(email: string): Promise<StoredUser | undefined>;
   findUserById(id: string): Promise<StoredUser | undefined>;
-  updateUserPassword(userId: string, passwordHash: string): Promise<void>;
+  /** Consumes the reset token, replaces the password and revokes every session in one transaction. */
+  resetUserPassword(input: { tokenHash: string; passwordHash: string }): Promise<boolean>;
   /** Replaces the password and revokes every session, unless the verified hash is no longer current. */
   changeUserPassword(input: { userId: string; expectedPasswordHash: string; passwordHash: string }): Promise<boolean>;
   setEmailVerified(userId: string): Promise<void>;

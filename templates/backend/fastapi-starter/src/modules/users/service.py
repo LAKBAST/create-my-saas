@@ -167,18 +167,24 @@ async def confirm_password_reset(
     users: UserRepository,
 ) -> None:
     auth = AuthService(db, users)
+    # Argon2 runs before the transaction, so no lock waits for it.
+    new_hash = await hash_password_async(payload.new_password)
     user = await auth.consume_one_time_token(
         payload.token,
         TokenPurpose.PASSWORD_RESET,
     )
+    # Refresh takes the same row lock: a stolen session cannot be renewed between
+    # the new password and the revocation. The previous password is not compared,
+    # because recovery must work whatever it is.
+    user = user and await users.get_user_by_id_for_update(user.id)
     if not user:
         raise AppError(
             "Reset token is invalid or expired.",
             code="INVALID_RESET_TOKEN",
             status_code=400,
         )
-    user.password_hash = await hash_password_async(payload.new_password)
-    await users.save(user)
+    user.password_hash = new_hash
+    # Commits the token, the new password and the revocation in one transaction.
     await auth.revoke_all(user.id)
 
 
