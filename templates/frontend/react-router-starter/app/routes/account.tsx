@@ -26,8 +26,8 @@ export default function Account() {
     setPasswordError(undefined); setChangingPassword(true);
     try {
       await api.changePassword(currentPassword, newPassword, getAccessToken());
-      await signOut();
-      navigate("/login?passwordChanged=1", { replace: true });
+      // The protection of this page goes there: a second redirect from here would race with it.
+      await signOut("/login?passwordChanged=1");
     } catch (cause) {
       setPasswordError(cause instanceof ApiError && cause.code === "INVALID_CREDENTIALS" ? "La contraseña actual no es correcta. Si accedes con Google o GitHub, puedes crear una desde «¿Olvidaste tu contraseña?» en el inicio de sesión." : cause instanceof Error ? cause.message : "No se ha podido cambiar la contraseña.");
     } finally { setChangingPassword(false); }

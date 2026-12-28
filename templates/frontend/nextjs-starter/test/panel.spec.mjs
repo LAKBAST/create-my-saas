@@ -106,3 +106,17 @@ test('an expired session goes to the login page and keeps the destination', asyn
   await expect(page).toHaveURL(/\/login\?next=%2Fbilling%3FpriceId%3Dprice_1$/);
   await expect(page.getByRole('button', { name: 'Iniciar sesión' })).toBeVisible();
 });
+
+test('changing the password ends on the login page with its notice', async ({ page }) => {
+  await mock(page);
+  await page.route('**/auth/password/change', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/auth/logout', (route) => route.fulfill({ status: 204 }));
+  await page.goto('/account');
+  await page.getByLabel('Contraseña actual').fill('old-password-1');
+  await page.getByLabel('Nueva contraseña', { exact: true }).fill('new-password-2');
+  await page.getByLabel('Confirmar nueva contraseña').fill('new-password-2');
+  await page.getByRole('button', { name: 'Cambiar contraseña' }).click();
+  await expect(page.getByRole('button', { name: 'Iniciar sesión' })).toBeVisible();
+  await expect(page.getByText('Contraseña actualizada. Inicia sesión con la nueva contraseña.')).toBeVisible();
+  await expect(page).toHaveURL(/\/login\?passwordChanged=1$/);
+});
