@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { defaultExtensionsDirectory } from './catalog.js';
+import { loadExtensions } from './extensions.js';
 import { formatUpgradeSummary, gitClean, readProjectManifest, upgradeProject } from './upgrade.js';
 
 const defaultStoreUrl = 'https://tienda.lakbast.com';
@@ -192,9 +194,13 @@ async function addModule(options, { log, upgrade = upgradeProject }) {
 
   const licencesResponse = await licencesRequest(token);
   const product = productForModule(options.moduleId);
-  const licence = (licencesResponse.licences ?? []).find(({ product: licenceProduct, status }) =>
-    licenceProduct === product && String(status).toLowerCase() === 'active');
-  if (!licence) throw new Error(`No tienes una licencia activa para ${product}.`);
+  const activeLicence = (productId) => {
+    const found = (licencesResponse.licences ?? []).find(({ product: licenceProduct, status }) =>
+      licenceProduct === productId && String(status).toLowerCase() === 'active');
+    if (!found) throw new Error(`No tienes una licencia activa para ${productId}.`);
+    return found;
+  };
+  const licence = activeLicence(product);
 
   const versions = await request(versionPath(licence.id, manifest.cliVersion), token);
   const selectedVersion = chooseVersion(versions, options.version, manifest.cliVersion);
@@ -214,9 +220,31 @@ async function addModule(options, { log, upgrade = upgradeProject }) {
 
   const temporaryDirectory = mkdtempSync(join(tmpdir(), 'create-my-saas-module-'));
   try {
-    const archive = await request(`/store-api/licences/${encodeURIComponent(licence.id)}/download?version=${encodeURIComponent(selectedVersion.version)}`, token, { binary: true });
-    const extensionDirectory = extractDelivery(archive, temporaryDirectory);
-    const result = upgrade({ projectDirectory: options.projectDirectory, featureIds: [selectedStack.feature], extensionsDirectories: [extensionDirectory], allowDirty: options.allowDirty });
+    // Reproduce the recorded modules for both sides of the three-way merge.
+    // Never use the Store's recommended version for an already installed module.
+    const bundled = new Set(loadExtensions(defaultExtensionsDirectory).flatMap(({ id, aliases = [] }) => [id, ...aliases]));
+    const deliveries = [];
+    for (const { id, version } of manifest.extensions.filter(({ id }) => !bundled.has(id))) {
+      if (!id.startsWith('pro:') || !version) throw new Error(`No se puede recuperar ${id}@${version} desde la Tienda para reconstruir el proyecto.`);
+      const recordedLicence = activeLicence(id);
+      const recordedVersions = await request(versionPath(recordedLicence.id, manifest.cliVersion), token);
+      const recordedVersion = chooseVersion(recordedVersions, version, manifest.cliVersion);
+      chooseStack(recordedVersion, manifest);
+      deliveries.push({ product: id, licence: recordedLicence, version });
+    }
+    deliveries.push({ product, licence, version: selectedVersion.version });
+    const extensionsDirectories = [];
+    for (const delivery of deliveries) {
+      const directory = mkdtempSync(join(temporaryDirectory, 'delivery-'));
+      const archive = await request(`/store-api/licences/${encodeURIComponent(delivery.licence.id)}/download?version=${encodeURIComponent(delivery.version)}`, token, { binary: true });
+      const extensionDirectory = extractDelivery(archive, directory);
+      const extensions = loadExtensions(extensionDirectory);
+      if (extensions.length !== 1 || extensions[0].id !== delivery.product || extensions[0].version !== delivery.version) {
+        throw new Error(`La entrega no contiene ${delivery.product}@${delivery.version}.`);
+      }
+      extensionsDirectories.push(extensionDirectory);
+    }
+    const result = upgrade({ projectDirectory: options.projectDirectory, featureIds: [selectedStack.feature], extensionsDirectories, allowDirty: options.allowDirty });
     log(formatUpgradeSummary(result));
     return result.plan.some(({ action }) => action === 'conflict') ? 2 : 0;
   } finally {

@@ -24,23 +24,26 @@ function writeJson(path, value) {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
 }
 
-async function fakeStore(t, { archive, fail, versionInfo } = {}) {
+async function fakeStore(t, { archive, fail, versionInfo, extraModules = [] } = {}) {
   const requests = [];
+  const modules = [{ id: 'licence-1', product: 'pro:admin-dashboard', archive, versionInfo }, ...extraModules];
   const server = createServer((request, response) => {
     requests.push({ url: request.url, token: request.headers['x-customer-token'] });
     const failure = fail?.(request.url);
+    const module = modules.find(({ id }) => request.url.startsWith(`/store-api/licences/${id}/`));
+    const versions = module && (typeof module.versionInfo === 'function' ? module.versionInfo() : module.versionInfo ?? { product: module.product, latest: '2.2.0', recommended: '2.2.0', versions: [selectedVersion] });
     if (failure) {
       response.writeHead(failure.status, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ code: failure.code }));
     } else if (request.url === '/store-api/licences') {
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ licences: [{ id: 'licence-1', product: 'pro:admin-dashboard', status: 'active' }] }));
-    } else if (request.url === `/store-api/licences/licence-1/versions?community=${cliVersion}`) {
+      response.end(JSON.stringify({ licences: modules.map(({ id, product }) => ({ id, product, status: 'active' })) }));
+    } else if (module && request.url === `/store-api/licences/${module.id}/versions?community=${cliVersion}`) {
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(typeof versionInfo === 'function' ? versionInfo() : versionInfo ?? { product: 'pro:admin-dashboard', latest: '2.2.0', recommended: '2.2.0', versions: [selectedVersion] }));
-    } else if (request.url === '/store-api/licences/licence-1/download?version=2.2.0') {
+      response.end(JSON.stringify(versions));
+    } else if (module && versions.versions.some(({ version }) => request.url === `/store-api/licences/${module.id}/download?version=${version}`)) {
       response.writeHead(200, { 'content-type': 'application/gzip' });
-      response.end(archive);
+      response.end(module.archive);
     } else {
       response.writeHead(404, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ code: 'not_found' }));
@@ -57,7 +60,7 @@ async function fakeStore(t, { archive, fail, versionInfo } = {}) {
   return requests;
 }
 
-function projectWithExtensionArchive(t) {
+function projectWithExtensionArchive(t, moduleId = 'admin-dashboard') {
   const workspace = mkdtempSync(join(tmpdir(), 'create-my-saas-module-test-'));
   t.after(() => rmSync(workspace, { recursive: true, force: true }));
   const project = join(workspace, 'project');
@@ -66,14 +69,15 @@ function projectWithExtensionArchive(t) {
   execFileSync('git', ['-c', 'core.autocrlf=false', 'add', '-A'], { cwd: project });
   execFileSync('git', ['-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '-qm', 'generated'], { cwd: project });
 
-  const moduleRoot = join(workspace, 'archive-content', 'pro-admin-dashboard-2.2.0');
+  const rootName = `pro-${moduleId}-2.2.0`;
+  const moduleRoot = join(workspace, 'archive-content', rootName);
   const overlay = join(moduleRoot, 'overlays', 'backend');
   mkdirSync(overlay, { recursive: true });
-  writeJson(join(moduleRoot, 'delivery.manifest.json'), { schemaVersion: 1, product: 'pro:admin-dashboard', version: '2.2.0' });
+  writeJson(join(moduleRoot, 'delivery.manifest.json'), { schemaVersion: 1, product: `pro:${moduleId}`, version: '2.2.0' });
   writeJson(join(moduleRoot, 'extension.manifest.json'), {
     schemaVersion: 1,
-    id: 'pro:admin-dashboard',
-    aliases: ['admin-dashboard-nestjs'],
+    id: `pro:${moduleId}`,
+    aliases: [`${moduleId}-nestjs`],
     version: '2.2.0',
     displayName: 'Admin dashboard',
     description: 'Test Pro module.',
@@ -82,10 +86,10 @@ function projectWithExtensionArchive(t) {
     supportedStacks: [{ backend: { id: 'backend:nestjs', version: '^0.2.0' }, frontend: { id: 'frontend:nextjs', version: '^0.2.0' } }],
     targets: [{ template: 'backend:nestjs', overlay: 'overlays/backend', replace: [], migrations: [], environment: [] }],
   });
-  writeFileSync(join(overlay, 'admin-dashboard-probe.ts'), 'export const installedByProCli = true;\n', 'utf8');
+  writeFileSync(join(overlay, `${moduleId}-probe.ts`), 'export const installedByProCli = true;\n', 'utf8');
   const archivePath = join(workspace, 'module.tar.gz');
   // Relative paths, so GNU tar (Git Bash on Windows) does not read C: as a host.
-  const tar = spawnSync('tar', ['-czf', 'module.tar.gz', '-C', 'archive-content', 'pro-admin-dashboard-2.2.0'], { cwd: workspace, encoding: 'utf8' });
+  const tar = spawnSync('tar', ['-czf', 'module.tar.gz', '-C', 'archive-content', rootName], { cwd: workspace, encoding: 'utf8' });
   assert.equal(tar.status, 0, `tar fixture creation failed: ${tar.stderr}`);
   return { project, archive: readFileSync(archivePath) };
 }
@@ -126,6 +130,61 @@ test('pro add uses the licensed compatible module, dry-run skips download, and i
   assert.ok(requests.every(({ token: receivedToken }) => receivedToken === token), 'every API call sends the customer token header');
   assert.doesNotMatch(output.join('\n'), new RegExp(token));
   assert.equal(errors.length, 0);
+});
+
+test('pro add installs a second module using the exact recorded version of the first', async (t) => {
+  const { project, archive } = projectWithExtensionArchive(t);
+  const { archive: apiKeysArchive } = projectWithExtensionArchive(t, 'api-keys');
+  let recordedVersionAvailable = true;
+  const requests = await fakeStore(t, {
+    archive,
+    versionInfo: () => ({
+      recommended: '2.3.0',
+      versions: [
+        ...(recordedVersionAvailable ? [selectedVersion] : []),
+        { ...selectedVersion, version: '2.3.0' },
+      ],
+    }),
+    extraModules: [{
+      id: 'licence-2', product: 'pro:api-keys', archive: apiKeysArchive,
+      versionInfo: { recommended: '2.2.0', versions: [{
+        ...selectedVersion,
+        supportedStacks: [{ ...selectedVersion.supportedStacks[0], feature: 'api-keys-nestjs' }],
+      }] },
+    }],
+  });
+  const errors = [];
+  const invoke = (moduleId, ...extra) => run(['pro', 'add', moduleId, project, '--token', token, ...extra], {
+    log: () => {}, error: (message) => errors.push(message),
+  });
+  assert.equal(await invoke('admin-dashboard', '--version', '2.2.0'), 0, errors.join('\n'));
+  const manifestPath = join(project, '.create-my-saas.json');
+  const before = readFileSync(manifestPath, 'utf8');
+  const adminFile = join(project, 'backend', 'admin-dashboard-probe.ts');
+  const localContent = 'export const installedByProCli = true;\n// local edit\n';
+  writeFileSync(adminFile, localContent);
+
+  // An unavailable recorded version must fail without falling back to the recommendation.
+  recordedVersionAvailable = false;
+  assert.equal(await invoke('api-keys', '--allow-dirty'), 1);
+  assert.match(errors.join('\n'), /La versión Pro 2\.2\.0 no está disponible/);
+  assert.equal(readFileSync(manifestPath, 'utf8'), before);
+  assert.equal(readFileSync(adminFile, 'utf8'), localContent);
+  errors.length = 0;
+  recordedVersionAvailable = true;
+
+  assert.equal(await invoke('api-keys', '--allow-dirty'), 0, errors.join('\n'));
+  assert.equal(readFileSync(adminFile, 'utf8'), localContent);
+  assert.equal(readFileSync(join(project, 'backend', 'api-keys-probe.ts'), 'utf8'), 'export const installedByProCli = true;\n');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  assert.deepEqual(manifest.extensions.map(({ id, version }) => ({ id, version })).sort((a, b) => a.id.localeCompare(b.id)), [
+    { id: 'pro:admin-dashboard', version: '2.2.0' },
+    { id: 'pro:api-keys', version: '2.2.0' },
+  ]);
+  assert.equal(requests.filter(({ url }) => url === '/store-api/licences/licence-1/download?version=2.2.0').length, 2);
+  assert.equal(requests.some(({ url }) => url.includes('/download?version=2.3.0')), false);
+  assert.ok(requests.some(({ url }) => url === '/store-api/licences/licence-2/download?version=2.2.0'));
+  assert.deepEqual(errors, []);
 });
 
 test('pro commands translate the Store suspended-licence response into Spanish', async (t) => {
