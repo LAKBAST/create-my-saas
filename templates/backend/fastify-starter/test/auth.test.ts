@@ -6,6 +6,7 @@ import { exchangeOAuthProfile } from '../src/auth/oauth.js';
 import { AuthService } from '../src/auth/service.js';
 import { loadConfig, type Config } from '../src/config.js';
 import { EmailDeliveryError, SecureEmailSender, type EmailSender } from '../src/email.js';
+import { RateLimiter } from '../src/rate-limit.js';
 import type { OneTimeTokenKind, SessionRepository, StoredOAuthAccount, StoredOAuthState, StoredOneTimeToken, StoredSession, StoredUser } from '../src/types.js';
 
 class InMemorySessions implements SessionRepository {
@@ -290,6 +291,43 @@ test('sensitive authentication routes use stricter independent buckets', async (
       assert.equal(limited.statusCode, 429, url);
       assert.equal(limited.headers['retry-after'], '120', url);
       assert.deepEqual(limited.json(), { error: { code: 'RATE_LIMITED', message: 'Too many requests.' } });
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('unmatched routes share one bucket per IP across paths, queries and methods', async (t) => {
+  const consume = t.mock.method(RateLimiter.prototype, 'consume');
+  const app = await createApp({ config, repository: new InMemorySessions(), databaseReady: async () => {}, redisReady: async () => true });
+  const remoteAddress = '192.0.2.1';
+  try {
+    for (let index = 0; index < config.RATE_LIMIT_REQUESTS; index += 1) {
+      const response = await app.inject({
+        method: index % 2 === 0 ? 'GET' : 'POST',
+        url: `/missing-${index}?attempt=${index}`,
+        remoteAddress,
+      });
+      assert.equal(response.statusCode, 404);
+    }
+    for (const url of ['/another-missing-route?next=1', '/health', '/ready']) {
+      const limited = await app.inject({ method: 'POST', url, remoteAddress });
+      assert.equal(limited.statusCode, 429, url);
+      assert.equal(limited.headers['retry-after'], String(config.RATE_LIMIT_WINDOW_SECONDS), url);
+      assert.deepEqual(limited.json(), { error: { code: 'RATE_LIMITED', message: 'Too many requests.' } });
+    }
+    assert.equal(consume.mock.callCount(), config.RATE_LIMIT_REQUESTS + 3);
+    assert.deepEqual(new Set(consume.mock.calls.map((call) => call.arguments[0])), new Set([`route:unmatched:${remoteAddress}`]));
+    const limiter = consume.mock.calls[0].this as unknown as { buckets: Map<string, unknown> };
+    assert.deepEqual([...limiter.buckets.keys()], [`route:unmatched:${remoteAddress}`]);
+
+    const otherIp = await app.inject({ method: 'GET', url: '/missing-other-ip', remoteAddress: '192.0.2.2' });
+    assert.equal(otherIp.statusCode, 404);
+    const protectedRoute = await app.inject({ method: 'GET', url: '/users/me', remoteAddress });
+    assert.equal(protectedRoute.statusCode, 401);
+    for (const url of ['/health?probe=1', '/ready?probe=1']) {
+      const health = await app.inject({ method: 'GET', url, remoteAddress });
+      assert.equal(health.statusCode, 200, url);
     }
   } finally {
     await app.close();
