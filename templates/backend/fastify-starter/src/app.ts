@@ -67,10 +67,10 @@ export async function createApp({
   });
 
   app.addHook('onRequest', async (request, reply) => {
-    if (['/health', '/ready'].includes(request.url.split('?', 1)[0])) return;
-    const path = request.routeOptions.url ?? request.url.split('?', 1)[0];
-    const authBucket = sensitiveAuthBuckets.get(`${request.method}:${path}`);
-    const bucket = authBucket ?? `route:${request.method}:${path}`;
+    const path = request.routeOptions.url;
+    if (path === '/health' || path === '/ready') return;
+    const authBucket = path === undefined ? undefined : sensitiveAuthBuckets.get(`${request.method}:${path}`);
+    const bucket = authBucket ?? (path === undefined ? 'route:unmatched' : `route:${request.method}:${path}`);
     const policy = authBucket
       ? { limit: config.AUTH_RATE_LIMIT_REQUESTS, windowSeconds: config.AUTH_RATE_LIMIT_WINDOW_SECONDS }
       : { limit: config.RATE_LIMIT_REQUESTS, windowSeconds: config.RATE_LIMIT_WINDOW_SECONDS };
