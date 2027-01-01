@@ -51,7 +51,8 @@ export class AuthService {
   }
 
   async login(dto: LoginDto, metadata: RequestMetadata = {}): Promise<BrowserAuthenticationResult> {
-    const user = await this.usersService.findByEmail(dto.email, true);
+    const email = dto.email.toLowerCase();
+    const user = await this.usersService.findByEmail(email, true);
     const passwordHash = user?.passwordHash;
     if (!user || !passwordHash || !(await argon2.verify(passwordHash, dto.password))) throw new AppError('INVALID_CREDENTIALS', 'The email or password is incorrect.', 401);
     if (!user.isActive) throw new AppError('USER_INACTIVE', 'The user account is inactive.', 403);
