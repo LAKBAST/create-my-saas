@@ -29,6 +29,7 @@ const migration = `
   );
   create index if not exists browser_sessions_active_refresh_idx
     on browser_sessions (refresh_token_hash) where revoked_at is null;
+  create index if not exists browser_sessions_user_idx on browser_sessions (user_id);
 
   create table if not exists auth_tokens (
     id uuid primary key,
@@ -41,6 +42,7 @@ const migration = `
   );
   create index if not exists auth_tokens_active_lookup_idx
     on auth_tokens (token_hash, kind) where used_at is null;
+  create index if not exists auth_tokens_user_kind_idx on auth_tokens (user_id, kind);
 
   create table if not exists oauth_states (
     id uuid primary key,
@@ -97,8 +99,9 @@ try {
     `;
     await transaction`insert into schema_migrations (id) values ('0004_platform_admins') on conflict (id) do nothing`;
     await transaction`insert into schema_migrations (id) values ('0005_session_rotation') on conflict (id) do nothing`;
+    await transaction`insert into schema_migrations (id) values ('0006_auth_user_indexes') on conflict (id) do nothing`;
   });
-  console.log('Database migrations through 0005_session_rotation are applied.');
+  console.log('Database migrations through 0006_auth_user_indexes are applied.');
 } finally {
   await sql.end();
 }
