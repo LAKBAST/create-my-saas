@@ -80,8 +80,8 @@ describe('OAuth linking an existing password account', () => {
       }),
     };
     const users = {
-      findByEmail: async (_email: string, includePassword = false) => stored
-        ? { ...stored, passwordHash: includePassword ? stored.passwordHash : undefined } : null,
+      findByEmail: jest.fn(async (email: string, includePassword = false) => stored && stored.email === email
+        ? { ...stored, passwordHash: includePassword ? stored.passwordHash : undefined } : null),
       create: async (values: Partial<User>) => {
         stored = Object.assign(new User(), values, { id: 'user-id', isActive: true, emailVerified: false });
         return stored;
@@ -107,7 +107,15 @@ describe('OAuth linking an existing password account', () => {
     await auth.register({ ...credentials, name: 'Person' });
     stored!.emailVerified = verified;
     const passwordHash = stored!.passwordHash;
-    const previous = [await auth.login(credentials), await auth.login(credentials)];
+    const previous = [await auth.login({ ...credentials, email: 'Person@Example.COM' })];
+    expect(users.findByEmail).toHaveBeenLastCalledWith(credentials.email, true);
+    previous.push(await auth.login(credentials));
+    await expect(auth.login({ ...credentials, password: 'wrong-password' }))
+      .rejects.toMatchObject({ statusCode: 401, code: 'INVALID_CREDENTIALS' });
+    await expect(auth.login({ ...credentials, email: 'Missing@Example.COM' }))
+      .rejects.toMatchObject({ statusCode: 401, code: 'INVALID_CREDENTIALS' });
+    expect(users.findByEmail).toHaveBeenLastCalledWith('missing@example.com', true);
+    expect(sessions).toHaveLength(2);
     const other = { userId: 'other-user', revokedAt: null } as RefreshSession;
     sessions.push(other);
     jest.spyOn(auth as unknown as OAuthExchange, 'exchangeOAuthProfile').mockResolvedValue({
