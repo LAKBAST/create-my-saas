@@ -7,11 +7,21 @@ este archivo. Hasta `1.16.0` el paquete se publicó como
 
 ## [Unreleased]
 
+## [1.17.5] - 2027-01-01
+
 ### Fixed
 
 - Next.js y React Router: al cambiar la contraseña en Cuenta, `/login` muestra el aviso
   «Contraseña actualizada. Inicia sesión con la nueva contraseña.». Antes, la
   protección de la página llevaba a `/login?next=/account` y el aviso no salía.
+- Acoplamiento de pro add a upgradeProject impide instalar un segundo módulo Pro (#104).
+- Rate limit en Fastify usa la ruta cruda en 404 y permite bypass y explosión de claves (#105).
+- Falta índice funcional en LOWER(email) de users en NestJS (#106).
+- Faltan índices en user_id para browser_sessions y auth_tokens en Fastify (#107).
+
+### Changed
+
+- Plantillas y extensiones: Fastify 0.1.5, NestJS 0.2.7, Next.js 0.2.4, React Router 0.2.4.
 
 ## [1.17.4] - 2026-12-28
 
@@ -771,7 +781,8 @@ Primera versión estable pública de Community.
 - Validación de manifiestos y pruebas de generación para las combinaciones de
   plantillas y extensiones compatibles.
 
-[Unreleased]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.4...HEAD
+[Unreleased]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.5...HEAD
+[1.17.5]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.4...v1.17.5
 [1.17.4]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.3...v1.17.4
 [1.17.3]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.2...v1.17.3
 [1.17.2]: https://github.com/LAKBAST/create-my-saas/compare/v1.17.1...v1.17.2
